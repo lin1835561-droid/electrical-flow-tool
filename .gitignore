@@ -1,0 +1,33 @@
+# .gitignore for electrical-flow-tool
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.spec
+
+# Virtual environment
+.venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Runtime data (but not database)
+data/exported/
+*.tmp
+
+# PyInstaller
+electrical-flow-tool.exe
+
+# Database files that are git-tracked are OK - ignore generated backups only
+data/backups/
