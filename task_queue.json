@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "agent_roles": {
+    "Role.MANAGER": "manager"
+  },
+  "tasks": [
+    {
+      "task_id": "phase3-002",
+      "title": "节点CRUD后端API",
+      "status": "NEW",
+      "assigned_to": "executor",
+      "created_at": "2026-10-05T08:46:26.027780+00:00",
+      "updated_at": "2026-10-05T08:46:26.027780+00:00",
+      "priority": 1,
+      "depends_on": [
+        "phase3-001"
+      ],
+      "source_file": "tasks/active/task-phase3-002-crud-api.md",
+      "result_file": "tasks/done/task-phase3-002-done.json",
+      "review_log": "tasks/review_log/phase3-002-review.md",
+      "fix_file": "tasks/active/phase3-002-fix.md",
+      "self_check_results": {},
+      "notes": "",
+      "max_retries": 3,
+      "retry_count": 0,
+      "error_message": ""
+    }
+  ],
+  "last_modified": "2026-10-05T08:46:26.027780+00:00"
+}
