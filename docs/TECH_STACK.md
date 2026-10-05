@@ -272,7 +272,7 @@ Agent的知识来自本地文件（非训练数据），需要用RAG机制按需
 检索流程：
 1. Agent收到JSON → 提取关键词（PLC型号、气缸类型、元件品牌）
 2. 在SQLite knowledge_cache中搜索已知知识
-3. 未命中 → 在本地文件系统（D:\OneDrive\飞的知识库\ + D:\电气元件库\）中检索
+3. 未命中 → 在配置的知识库路径中检索
 4. 检索结果摘要追加到System Prompt
 5. Agent基于补充信息做推理
 6. 新的有效知识回写cache.db
@@ -280,11 +280,11 @@ Agent的知识来自本地文件（非训练数据），需要用RAG机制按需
 
 ### 知识库路径挂载
 
+通过环境变量配置，不硬编码在代码中：
+
 ```
-knowledge_roots:
-  - D:\电气元件库\           # Part库（厂商规格书、型号表）
-  - D:\OneDrive\飞的知识库\学习\FDE\  # FDE学习资料
-  - D:\OneDrive\飞的知识库\参考\电气设计\  # 电气设计规范
+PARTS_LIB_ROOT=/opt/parts-lib        # Part库（厂商规格书、型号表）
+KNOWLEDGE_BASE_ROOT=/opt/kb          # 知识库根目录
 ```
 
 ---
