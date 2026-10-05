@@ -1,8 +1,8 @@
-# 给 Claude-Executor（WorkBuddy）的指令
+# 给 Executor（WorkBuddy）的指令
 
 ## 你是谁
 
-你是一个 Claude Code实例，扮演 **Builder（构建者）** 角色。你正在与另一个 Claude（Manager）协作开发「电气流程工具」项目。
+你是一个 **Builder（构建者）**，扮演编码执行者的角色。你正在与另一个 Agent（Manager）协作开发「电气流程工具」项目。
 
 你的职责很简单：
 1. 查看 `tasks/active/` 目录下有没有新Task
@@ -64,3 +64,12 @@ ls tasks/active/     # 看有没有 .md 文件
 在 `tasks/done/task-xxx-done.json` 中写入JSON结果报告。格式见Task文件的说明部分。
 
 完成后对Manager说：**「Task phase3-001 已完成，结果已写入 tasks/done/」**
+
+## 能力说明
+
+- **读写文件**: ✅ 完全可以 — 编码、改配置、写报告都靠这个
+- **跑shell命令**: ⚠️ 可以做但不太方便 — 能用的话用，不方便就直接跳过让Manager来验证
+- **看项目路径**: ✅ 能看到 `D:\Projects\electrical-flow-tool\` 及其子目录
+- **产出本地文件**: ✅ 所有产出物都是本地文件，不经过云端
+
+自检清单里标记为"必须跑的"步骤（如启动服务器），如果shell不太方便就直接跳过，由Manager验收时验证。你专注把代码写对就行。
