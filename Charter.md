@@ -146,7 +146,8 @@
 |---|------|
 | **Phase 1** | 项目宪章 + AGENTS.md（已完成） |
 | **Phase 2** | 技术栈确认 + JSON Schema详细设计 + Part数据库设计（已完成） |
-| **Phase 3** | 流程图编辑器原型（前端拖拽+后端存储） |
+| **Phase 3** | SFC编辑器原型（程序）+ Agent基类实现（Python） |
+| **协作模式** | Claude管规划+验收，WorkBuddy执行编码，详见`task-sequence.md` |
 | **Phase 4** | Agent 1选型推理（LLM Prompt+工具集成+知识库） |
 | **Phase 5** | Agent 2画图推理 |
 | **Phase 6** | Agent 3编程推理 + Agent 4 HMI推理 |
