@@ -24,7 +24,26 @@
       "max_retries": 3,
       "retry_count": 0,
       "error_message": ""
+    },
+    {
+      "task_id": "phase3-001",
+      "title": "Flask骨架与项目结构",
+      "status": "ASSIGNED",
+      "assigned_to": "executor",
+      "created_at": "2026-10-05T08:57:22.058626+00:00",
+      "updated_at": "2026-10-05T08:59:17.194120+00:00",
+      "priority": 1,
+      "depends_on": [],
+      "source_file": "tasks/active/task-phase3-001-flask-skeleton.md",
+      "result_file": "tasks/done/task-phase3-001-done.json",
+      "review_log": "tasks/review_log/phase3-001-review.md",
+      "fix_file": "tasks/active/phase3-001-fix.md",
+      "self_check_results": {},
+      "notes": "",
+      "max_retries": 3,
+      "retry_count": 0,
+      "error_message": ""
     }
   ],
-  "last_modified": "2026-10-05T08:46:26.027780+00:00"
+  "last_modified": "2026-10-05T08:59:17.194120+00:00"
 }
