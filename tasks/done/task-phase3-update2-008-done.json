@@ -1,0 +1,111 @@
+{
+  "task_id": "task-phase3-update2-008",
+  "title": "T011 导出完整流程 JSON + T012 验证 saveProject 落库",
+  "phase": "phase3-update2",
+  "status": "done",
+  "completed_at": "2026-10-08",
+  "scope": "T011 新增导出功能；T012 验证既有 saveProject() 是否真落库（任务书怀疑未生效）",
+
+  "T011_export": {
+    "files": [
+      { "file": "templates/index.html", "change": "header 区新增 <button class=\"header-btn\" id=\"btn-export\" onclick=\"exportProjectJSON()\">导出 JSON</button>，排在「器件库」「BOM 物料清单」之后" },
+      { "file": "static/js/editor.js", "change": "新增 exportProjectJSON() 与 exportFilename() 两个函数" }
+    ],
+    "implementation": "点击按钮 → fetch /api/project（一次拿全 project+devices+nodes）→ 组装 {schema_version, project, devices, nodes} → Blob 触发浏览器下载 → 状态栏提示文件名与条目数",
+    "control": "header 第三个按钮「导出 JSON」"
+  },
+
+  "T011_deviations_from_spec": [
+    {
+      "id": "D-1",
+      "spec": "任务书写 schema_version: \"1.2\"（硬编码）",
+      "actual": "后端 SCHEMA_VERSION = \"1.1\"，empty_project() 与 /api/project 返回的都是 1.1",
+      "action": "改为读取服务端返回值 project.schema_version，不硬编码",
+      "reason": "写死 1.2 会让导出文件自称 v1.2、而实际结构是 v1.1，下游（Phase 4 Agent）按 v1.2 解析会踩空。这正是 docs/SCHEMA.md 已经犯的错（文档声称 v1.2、代码仍是 v1.1）。要升 1.2 必须先改 core/schema.py::SCHEMA_VERSION。"
+    },
+    {
+      "id": "D-2",
+      "spec": "任务书用 Promise.all 同时 fetch /api/project、/api/devices、/api/nodes 三个接口",
+      "actual": "/api/project 本身就是「组装视图」，已包含 devices 与 nodes（core/data_store.py::assemble_project()）",
+      "action": "改为只 fetch /api/project 一次",
+      "reason": "三次请求是冗余的；且分三个请求取数据存在「取完 A 后 B 被改动」的时序窗口，理论上可能导出不一致快照。一次取全无此问题。"
+    },
+    {
+      "id": "D-3",
+      "spec": "任务书用 (project.name || \"unnamed\") + \"_\" + (equipment_name || \"\") + \"_流程图.json\"",
+      "actual": "设备名为空时会产生 \"项目名__流程图.json\"（中间双下划线）；且未过滤 Windows 非法字符",
+      "action": "新增 exportFilename()：跳过空字段后再拼接；把 \\ / : * ? \" < > | 替换为下划线；两者都空时用「未命名」兜底",
+      "reason": "实测任务书原写法在设备名空时会产出双下划线；若项目名含 / : 等字符，浏览器会拒绝下载或改名。"
+    },
+    {
+      "id": "D-4",
+      "spec": "任务书写 \"/api/devices 已返回 devices（用 assemble_project）\"",
+      "actual": "/api/devices 返回的是纯数组（器件库本身），不含 project 包装",
+      "action": "无（因为已改为不调用该接口）",
+      "reason": "记录该表述不准确，避免后续误用"
+    }
+  ],
+
+  "T012_saveProject_verification": {
+    "conclusion": "saveProject() 完全正常工作，后端无需改动",
+    "method": "真实浏览器（Chrome headless）填入测试值并点击「保存项目」，再读取 data/project.json",
+    "evidence": {
+      "input": { "proj-name": "ZZ_TEST_NAME", "proj-equipment": "ZZ_TEST_EQ", "proj-desc": "ZZ_TEST_DESC" },
+      "status_bar": "项目信息已保存",
+      "project_json_after": { "name": "ZZ_TEST_NAME", "equipment_name": "ZZ_TEST_EQ", "description": "ZZ_TEST_DESC" }
+    },
+    "notes": [
+      "三个字段（含 description）全部落盘，description 之前从未被验证过，本次确认可正常存取",
+      "状态栏提示「项目信息已保存」本来就已存在，无需新增反馈代码",
+      "loadProjectInfo() 会在页面加载时把三个字段回填到输入框，读写闭环完整"
+    ],
+    "restored": "测试后已用备份恢复 data/project.json，MD5 与开工前一致"
+  },
+
+  "data_integrity": {
+    "files": ["data/nodes.json", "data/devices.json", "data/project.json"],
+    "result": "自检前后 MD5 完全一致，未污染用户数据",
+    "md5": {
+      "devices.json": "d751713988987e9331980363e24189ce",
+      "nodes.json": "4092faacf75d8cd8271ab89f108c8f9b",
+      "project.json": "cb8bd08ecdfa22afb468e6c31aac2e87"
+    }
+  },
+
+  "selfcheck": {
+    "method": "Playwright-core + 本机 Chrome，真实点击 + 真实下载事件（acceptDownloads）",
+    "passed": "24 / 24",
+    "cases": [
+      "「导出 JSON」按钮存在于 header 且排在已有按钮之后",
+      "点击后真的触发了文件下载",
+      "文件成功落盘",
+      "内容是合法 JSON",
+      "含 schema_version / project 对象 / devices 数组 / nodes 数组",
+      "nodes 数量与后端一致（6 条）",
+      "节点保留 node_id / executors / detections / flow",
+      "文件名以 _流程图.json 结尾、精确拼接、无 Windows 非法字符",
+      "状态栏提示已导出（含文件名与条目数）",
+      "导出文件名边界：两字段都空→未命名；只有项目名→无双下划线；非法字符被替换",
+      "导出是只读操作，不改服务端数据",
+      "无 JS 报错"
+    ]
+  },
+
+  "issues_found_not_in_scope": [
+    {
+      "id": "F-1",
+      "severity": "high",
+      "title": "data/project.json 存的是测试哨兵值，不是用户真实数据",
+      "detail": "文件内容为 {\"project\": {\"name\": \"__t_proj__\", \"equipment_name\": \"__t_eq__\"}}，是测试脚本写入的占位值。说明早前某轮测试污染了 project.json，并且该污染状态被当作「开工前基线」备份了下来 —— 即 2026-10-07 与 2026-10-08 两轮自检声称的「MD5 未变」只证明了「自检没进一步改」，不能证明「数据本身没被更早的测试改过」。",
+      "impact": "导出文件会带着 __t_proj__ / __t_eq__ 这种假名字；用户若以为这是自己的项目数据会造成误解",
+      "action_needed": "待用户确认：是否把 project.name / equipment_name 改成真实项目名（如「上袋机」），或先清空"
+    }
+  ],
+
+  "leftover": [
+    "docs/SCHEMA.md 与 docs/PHASE4-INTEGRATION.md 仍声明 v1.2 已删除 entry_devices / outcomes / operator_action，与代码实际状态（仍为 v1.1，字段都在）矛盾",
+    "docs/SCHEMA.md 未记录本次新增的导出 JSON 结构与文件命名规则",
+    "git 从 Phase 3 开至今未提交，static/ core/ data/ 仍为 untracked",
+    "tasks/active/ 下 10 份已完成任务的 md 未归档到 tasks/done/"
+  ]
+}

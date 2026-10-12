@@ -1,0 +1,290 @@
+"""电气流程工具 —— 核心数据契约（JSON Schema 的 Python 表达）。
+
+依据: docs/SCHEMA.md (v0.3 → v1.1) + Charter.md 第十节
+本模块只声明「结构 + 默认值」，不做校验；V1 用纯标准库，不引入 pydantic。
+
+顶层结构（SCHEMA.md §顶层结构）：
+    schema_version / project / devices / nodes / manual_additions   ← 编辑器(程序)产出，本模块负责
+    io_assignments / bom_summary                                    ← Agent 1 产出
+    drawing_instructions / plc_code_frame / hmi_design              ← Agent 2/3/4 产出
+后五项由下游 Agent 写入，骨架阶段不在此构造。
+
+devices（器件库）为 phase3-update2-003 新增：把"同一个物理器件跨多步重复抄写"
+改成一个器件登记一次、节点用 device_id 引用。
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any, Optional
+
+SCHEMA_VERSION = "1.6"
+
+# ---------------------------------------------------------------- 枚举取值（与 SCHEMA.md 同步，仅作参考常量）
+
+# decision（v1.4）：条件判断框 —— 一条入线、两条出线（success/fail），配 flow.max_retry_count 做重试计数
+NODE_TYPES = ("step", "merge", "branch", "end", "decision")
+
+# 器件库分类（phase3-update2-003）：
+#   field  = 现场器件，参与流程（气缸 / 传感器 / 温控表…），节点用 device_id 引用
+#   system = 系统级设备（HMI / PLC / 机柜设备…），真实存在但不画进流程
+# 注意：空开 / 接触器 / 变压器 / 转换开关 / 保险丝 / 继电器 / 端子 **不属于**这两类，
+# 它们是 PHASE4-INTEGRATION.md §4.1 的 hidden_components，由 Agent 按训练数据自动补。
+DEVICE_CATEGORIES = ("field", "system")
+
+# 信号角色（固定枚举）。下游 Agent 靠它确定 IO 方向：
+#   actuator_output / alarm_output        → DO（产生输出）
+#   status_feedback / safety_input       → DI（消耗输入）
+#   operator_action                      → 通讯（HMI 软触发，**不占物理 IO**）
+#   alarm_notice                         → 提示（**不占物理 IO**，只作参考信息）
+# 与 docs/SCHEMA.md §2 同步。
+FUNCTION_ENUMS = ("actuator_output", "status_feedback", "safety_input", "operator_action", "alarm_output", "alarm_notice", "other")
+FUNCTION_NAMES = {
+    "actuator_output": "执行动作（DO）",
+    "status_feedback": "状态反馈（DI）",
+    "safety_input": "安全保护（DI）",
+    # phase3-update2-005 T008：由「人工操作（DI）」改为「人工操作（通讯）」——
+    # HMI 按钮走通讯，不占PLC DI 通道，标DI 会让 Phase 4 多算一个物理输入点。
+    "operator_action": "人工操作（通讯）",
+    "alarm_output": "报警指示（DO）",
+    # v1.6：报警提示 —— 「这里有一条报警，但它不需要单独的物理输出点」。
+    # 与 alarm_output 的区别只在 IO：alarm_output 要占一个 DO（接灯/蜂鸣器），
+    # alarm_notice 不占点，纯粹是给下游 Agent 写程序的参考信息。
+    # 标了本角色的节点会被登记进「报警内容」候选池，同内容的节点由 Agent 合并为同一条报警。
+    "alarm_notice": "报警提示（无 DO）",
+    "other": "其他",
+}
+
+# 以下枚举仅在编辑器下拉框中作候选，**不参与 API 校验**：
+# executor.type / detection.type / detection.signal_type 都是开放字符串，
+# 用户可随时新增类型（如「温控表」「门窗开关」），校验必须是白名单之外的宽松处理。
+EXECUTOR_TYPES = ("cylinder", "servo", "conveyor", "valve", "indicator", "emergency_stop", "other")
+CONTROL_MODES = ("单电控", "双电控")
+DETECTION_SIGNAL_TYPES = ("DI常开", "DI常闭", "AI模拟量", "DI脉冲")
+FAIL_ACTIONS = ("alarm_stop", "alarm_pause", "retry", "ignore", "rollback")
+
+# v1.5：「关联动作」(flow.related_action_id) 允许挂的执行器类型。
+# 共同点：这类器件**一个 DO 管两个方向**，反向只是把 DO 断开，
+# 不额外占输出点，所以两步必须关联起来才不会被算成 2 个 DO。
+#   cylinder = 气缸（伸出 ↔ 缩回，单/双电控）
+#   valve    = 阀（吸盘吸住 ↔ 复位破真空；真空发生器由一只电磁阀控制）
+# 其它类型（servo / conveyor / indicator…）正反是两次独立输出，不属于此列。
+# 前端 static/js/editor.js 的同名常量必须与此保持一致。
+RELATED_ACTION_TYPES = ("cylinder", "valve")
+
+MANUAL_ADDITION_TYPES = ("indicator", "emergency_stop", "button", "speaker", "other")
+PLC_FAMILIES = ("三菱", "西门子", "欧姆龙", "其他")
+
+# 注：原先这里有一份 EXECUTOR_PARAM_FIELDS（按执行器类型预设参数键）——
+# 全项目无人引用，且与「机械尺寸不记录」的设计相悖，T013 已删除。
+# executor.parameters 一律作为**开放扩展容器**处理，后端不校验、不预设任何键。
+
+
+# ---------------------------------------------------------------- 数据类
+
+@dataclass
+class Device:
+    """器件库中的一个物理器件（phase3-update2-003）。
+
+    一条记录 = 一个物理器件实例（或一组同型同用途的实例，用 quantity 计数）。
+    节点通过 device_id 引用它 —— 同一个气缸出现在多步里，器件库里仍然只有一条。
+
+    数量口径：**引用次数 ≠ 数量**。「取袋气缸」被下降/上升两步引用，quantity 仍是 1。
+    """
+
+    device_id: str = ""
+    category: str = "field"  # field=现场器件 | system=系统级设备，取值见 DEVICE_CATEGORIES
+    name: str = ""
+    type: str = ""  # 开放字符串：cylinder / 磁性开关 / HMI / PLC / 温控表…
+    model: str = ""
+    quantity: int = 1
+    parameters: dict[str, Any] = field(default_factory=dict)
+    control_mode: str = ""
+    signal_alias: str = ""  # 传感器类器件适用
+    signal_type: str = ""   # 传感器类器件适用
+    notes: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class Executor:
+    """执行机构（一个动作）。
+
+    device_id 非空 = 引用器件库里的器件（字段是链接时的镜像快照，权威值在 devices[]）；
+    为空 = 该器件只属于这个节点（内联器件）。
+    """
+
+    device_id: str = ""
+    type: str = ""
+    model: str = ""
+    parameters: dict[str, Any] = field(default_factory=dict)
+    control_mode: str = ""  # 仅 cylinder 适用
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class Detection:
+    """检测元件（一个反馈回路）。device_id 语义同 Executor。"""
+
+    device_id: str = ""
+    type: str = ""
+    part_model: str = ""
+    signal_alias: str = ""
+    signal_type: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class EntryDevice:
+    """前置条件器件（phase3-update2-002）。
+
+    描述「进入该节点之前必须满足的条件」所对应的器件，如温控表（温度到达）、
+    气压表（气压到达）、光电开关（袋库检测有袋）。
+
+    字段集与 Detection 完全一致，便于下游 Agent 复用同一套解析 / IO 推导逻辑；
+    语义上**恒为输入侧**（DI / AI）—— 条件即「等信号到来」，不存在 DO。
+    """
+
+    type: str = ""
+    part_model: str = ""
+    signal_alias: str = ""
+    signal_type: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class Flow:
+    """流程衔接：进入条件 + 成功/失败去向。"""
+
+    # phase3-update2-005 T009：以下两个字段在 UI 上已下线（前置条件改由连线拓扑推导），
+    # **故意保留在契约里**做防御性兼容：旧 JSON 里可能已有数据，读回来时原样保留、不丢不写。
+    # 编辑器不再渲染它们，也不会新写入；Phase 4 解析时按「无此字段」处理即可。
+    entry_condition: str = ""
+    entry_devices: list[EntryDevice] = field(default_factory=list)
+    on_success_next_step: Optional[int] = None
+    on_fail_action: str = "alarm_stop"
+    on_fail_next_step: Optional[int] = None
+    timeout_ms: int = 5000
+    # T014：双向执行机构关联 —— 指向同一器件的「正向动作」节点 ID。
+    # 例：Node 10「气缸缩回」的 related_action_id = 5（Node 5「气缸伸出」），
+    # Agent 据此判定两步是同一器件的正/反向动作，只计 1 个 DO（见 SCHEMA.md §2 flow 衔接规则）。
+    # 默认 None = 未关联（旧数据无此键，读回来仍是 None，兼容）。
+    related_action_id: Optional[int] = None
+    # v1.4：decision 节点的重试计数器上限（None = 不限次 / 非 decision 节点不适用）。
+    # Agent 读到此值 >0 时生成 PLC 计数器逻辑 + 超阈值报警（见 PHASE4-INTEGRATION.md §3.4）。
+    max_retry_count: Optional[int] = None
+    # 报警内容（v1.5 引入，字段名保持 alarm_tag 以兼容旧数据；v1.6 起语义扩展）。
+    # **同一个报警在多个节点触发时，这几处填同一句话**。
+    # 例：Node 9「取袋气缸下降到位检测出错」与 Node 21（同名副本）是同一个报警，
+    #     两处都写「取袋气缸下降到位检测出错」，Agent 据此当成同一条报警，
+    #     而不是按节点数各做一套（见 PHASE4-INTEGRATION.md §3.5）。
+    # ⚠️ 语义边界：它**只是「同一条报警」的参考信息，不代表该节点一定要有 DO 输出点**。
+    #     报警有时只是给下游 Agent 写程序时的参考信息；是否分配报警位 / 报警输出，
+    #     由节点的实际信号角色（alarm_output vs alarm_notice）与器件库决定，本字段不作为依据。
+    # 自由文本：中文句子或英文大写标识都合法（只做精确字符串等值比较）；
+    # 编辑器里从「已用过的报警内容」下拉选取，避免手打错字把一条报警拆成两条。
+    # "" = 未指定（Agent 按节点各自独立处理）。
+    alarm_tag: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class Outcome:
+    """节点出线（成功/失败分支），见 Charter.md 第十节。"""
+
+    condition: str = ""
+    target_node: Optional[int] = None
+    action_type: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class CanvasPos:
+    """画布坐标（编辑器专用，**不属于电气契约**）。
+
+    用途只有一个：让编辑器刷新 / 重新打开工程后，把节点还原到用户摆过的位置。
+
+    ⚠️ **下游 Agent 必须忽略本字段**（SCHEMA.md §2 已声明）：它描述的是「这个方块
+    画在画布哪个位置」，与电气语义、IO 统计、BOM 都无关。放进 JSON 是因为布局也要
+    跟着工程文件走（导出 / 导入 / 换机器），不是因为 Agent 需要它。
+
+    x / y 为 None = 该节点从未在画布上定位过（旧数据 / 刚建就关页面），
+    前端遇到 None 时按网格自动排布。
+    """
+
+    x: Optional[int] = None
+    y: Optional[int] = None
+
+
+@dataclass
+class Node:
+    """SFC 节点 = 一个设备动作。"""
+
+    node_id: int = 0
+    name: str = ""
+    type: str = "step"
+    function: str = "other"  # 信号角色，取值见 FUNCTION_ENUMS
+    # 一个节点可以有多个并行动作（如「吸真空 + 加热」同时发生）与多个反馈回路
+    executors: list[Executor] = field(default_factory=list)
+    detections: list[Detection] = field(default_factory=list)
+    # ↓ 兼容镜像（deprecated，v2.0 删除）：= executors[0] / detections[0]，由 node_api 自动维护，
+    #   前端不读不写。存在的唯一目的：让只认 v1.0 结构的旧解析器仍能读到 executor.type。
+    executor: Executor = field(default_factory=Executor)
+    detection: Detection = field(default_factory=Detection)
+    flow: Flow = field(default_factory=Flow)
+    outcomes: list[Outcome] = field(default_factory=list)
+    notes: str = ""
+
+    # 画布坐标（v1.4 新增）。刻意排在最后并单独注释：它不属于电气契约，
+    # 只是让工程文件记住「节点摆哪儿」。Agent 读节点时忽略它。
+    canvas: CanvasPos = field(default_factory=CanvasPos)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class Project:
+    """项目元信息。"""
+
+    name: str = ""
+    equipment_name: str = ""
+    description: str = ""
+    created_by: str = ""
+    created_at: str = ""
+    plc_model: str = ""  # 初始为空，Agent 1 选型后填入
+    plc_family: str = ""  # 初始为空，Agent 1 选型后填入
+    plc_io_reservation_di: int = 0  # Agent 1 填写
+    plc_io_reservation_do: int = 0  # Agent 1 填写
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+# ---------------------------------------------------------------- 空结构
+
+def empty_project() -> dict[str, Any]:
+    """编辑器尚未录入时的初始空项目 JSON（/api/project 的返回体）。
+
+    project 落为 {} 而非空 Project 字段集：此时还没有任何项目元数据，
+    空字典更贴近「未录入」的语义（与 docs/SCHEMA.md 的示例一致）。
+    """
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "project": {},
+        "devices": [],
+        "nodes": [],
+        "manual_additions": [],
+    }

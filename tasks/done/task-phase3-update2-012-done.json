@@ -1,0 +1,67 @@
+{
+  "task_id": "phase3-update2-012",
+  "task_alias": "T014",
+  "title": "关联动作驱动的节点录入（重构 side-panel 录入顺序）+ 修 T015 连线手柄状态残留",
+  "status": "done",
+  "date": "2026-10-08",
+  "background": "任务书要求把侧面板录入顺序从「function → executor/detection」改成「关联动作 → function → executor/detection」，选中关联后反向动作的 function 与 executors 自动生成，降低漏填 related_action_id 的概率。不改变 JSON 结构，输出与 v1.3 schema 一致。同时要求修 T015（'+' 手柄点击中断 bug）。",
+  "key_findings": [
+    "任务书给的文件路径**全部不存在**：static/js/side-panel.js、static/js/sfc-editor.js、static/css/sfc-editor.css 都不存在。侧面板逻辑全在 static/js/editor.js（124KB 单文件），样式在 static/css/style.css，DOM 在 templates/index.html。节点 CRUD 也不在 app.py，而在 core/node_api.py。",
+    "任务书给的函数名**全部不存在**：renderSidePanel（实际 refreshProperties）、renderFunctionSelection（实际 refreshSignalSections + #prop-function）、updatePanelTitle（无）。Step 5 提到的 handleConnectionStart / handleConnectionPointClick 是**旧点击式**连线的函数名，update2-006 已整体改成「按住拖拽拉线」，现为 beginDragConnection / finishDragConnection。",
+    "关联字段本身在上一轮（update2-011 / T014）已实现，位置在「流程控制」区最底下（#flow-related-action-id）。本轮的新增价值是：① 把它提到「信号角色」之上当第 1 层入口；② 加自动填充（原来只管写一个 ID）。",
+    "任务书 Step 1（候选只列 executors[0].type=cylinder 的节点）与验收 #5（关联非气缸 → toast 报错）**自相矛盾**：列表里没有非气缸，toast 永远触发不了。已请用户裁决，采用「列全部 step/branch（气缸排前）+ 选错 toast 拒绝」。",
+    "**发现并可复现一个数据损坏级 bug**：/api/nodes 的写入是「读整份 nodes.json → 改一条 → 整份覆盖」（core/node_api.py:_save_nodes，open(path,'w') 直接截断重写）。同一节点两个并发 PUT 交错时会互相覆盖，极端情况把 JSON 写坏（尾部残留上一份长文档的片段）。复现：8 线程 × 40 次并发 PUT → `json.decoder.JSONDecodeError: Extra data`，且后续请求因 _load_nodes 解析失败返回 [] 而 404（表现为「节点表整个空了」）。本轮新代码曾在 applyRelatedAction 里同时调 debouncedSync + debouncedFlowSync，正好是触发点 —— 已在客户端合并为单次 PUT 消除。**服务端原子写加固未做，等用户裁决。**"
+  ],
+  "changes": {
+    "templates_index_html": [
+      "新增 #related-action-section（放在 #node-role-hint 之后、#function-section 之前），内含 #related-action-select 与 #related-action-hint 说明文案",
+      "删除原「流程控制」区里的 #flow-related-action-id 区块（连同注释）",
+      "新增 #toast-host 轻量提示浮层容器"
+    ],
+    "static_css_style_css": [
+      "新增 #related-action-section 样式（左侧橙色色条 + 深色卡片底，与下面普通字段区分）",
+      "新增 .related-action-hint / .hint-notice 说明文案样式",
+      "新增 .toast-host / .toast / .toast-error / .toast-ok / .toast-info 浮层样式"
+    ],
+    "static_js_editor_js": [
+      "新增 showToast(msg, kind)：底部居中轻量浮层，3.2s 自动消失",
+      "新增 firstExecOf / firstExecIsCylinder / describeExec / relatedActionCandidates 工具",
+      "新增 refreshRelatedActionSection()：渲染候选（全部 step/branch，排除自身，气缸排最前，选项后缀标「气缸/非气缸」）+ 回填 + 悬空值占位",
+      "新增 refreshRelatedActionHint()：未关联讲用法；已关联切成「跟谁配对 + 配套检测自己配」",
+      "新增 applyRelatedAction(n, refId)：写 flow.related_action_id + function=actuator_output + 复制 type/model/control_mode/device_id/parameters；非气缸 toast 拒绝；与已有数据冲突时 window.confirm 确认后覆盖",
+      "新增 clearRelatedAction(n)：选回「无」→ confirm 后置 null，保留 executors/function",
+      "新增 bindRelatedAction()：change 监听，失败时回滚下拉；已注册进 init()",
+      "refreshSignalSections()：新增 #related-action-section 显隐（结构节点收起）+ 调用 refreshRelatedActionSection()",
+      "bindSignalFields() 的 prop-function change：角色离开 actuator_output 时静默清空 related_action_id（它是引用不是录入内容，不套「丢数据必须确认」）",
+      "refreshFlowSection() / bindFlowBindings()：移除已迁走的 relEl 相关代码",
+      "**新增 syncNodeAll(nodeId)**：一次 PUT 带上 name/type/notes/function/executors/detections/flow/outcomes。applyRelatedAction、clearRelatedAction、prop-function 清关联三处改用它，避免同一节点并发两个 PUT（防覆盖 + 防文件写坏）",
+      "T015 修复 beginDragConnection：入口先 exitConnectionMode(null)，清掉上一次的类型弹窗 / connectionMode / 拖拽残留",
+      "T015 修复 finishDragConnection：松手落空时改走 exitConnectionMode(...)，不再只 setStatus（否则弹窗与连接态留成关不掉的状态）"
+    ]
+  },
+  "verification": {
+    "method": "Playwright + 本机 Chrome headless，对隔离数据的第二实例（127.0.0.1:5001，monkeypatch config.DATA_DIR/PROJECT_JSON 指向临时目录，复用同一份静态资源）做真浏览器端到端。实时 data/ 全程只读。",
+    "result": "47 / 47 通过，全程无 JS 报错",
+    "coverage": [
+      "A0-A4 新建节点不预填、气缸节点显示关联区、结构节点（merge）收起关联区",
+      "B1-B8 候选口径（#1 气缸排最前、#3 标非气缸）、选中后 function=actuator_output、executors type/model/control_mode 三项复制、落盘校验、提示文案切换",
+      "C1-C4 function 切到 status_feedback → 关联清空（只置 null 不删键）+ toast 提示",
+      "D1-D6 选回「无」→ confirm 后清空且保留 executors；点「取消」→ 关联保留 + 下拉回滚",
+      "E0-E4 关联非气缸 #3 → toast 错误 + 下拉回滚 + 不写入",
+      "F1-F3 导出 JSON（stub showSaveFilePicker 捕获 blob）里 flow.related_action_id=1、schema_version 仍为 1.1",
+      "G1-G3 device_id / control_mode 一并复制（引用器件库的那条）",
+      "H1-H5c T015：拉线→弹窗→不选类型再拉一次（状态条更新为 #1→#5，旧目标无残留）→ 建连线 → Esc 中途取消 → 落空取消；三种取消路径下弹窗均关闭、已有连线数不变",
+      "数据安全：隔离 nodes.json 测后仍可解析；实时 data/*.json 三个文件 md5 前后一致"
+    ],
+    "artifacts": ["screenshots/t014-related-action.png（新面板截图：关联动作在信号角色之上，已关联态 + 提示文案 + DO 徽标）"]
+  },
+  "remaining": [
+    "**待用户裁决：core/node_api.py:_save_nodes 的并发写加固**。建议改为「进程内 threading.Lock + 临时文件 + os.replace 原子替换」。当前客户端已通过 syncNodeAll 消除同节点并发两个 PUT 的常见触发点，但用户极快地连续操作两个控件时仍有风险。本轮未改（超出任务书范围）。",
+    "任务书 Step 3 的「切换 function 到其他类型 → related_action_id 自动清空」与验收 #3 一致（针对当前节点自己）；但**对端节点**被改成非 actuator_output 时，指向它的关联会保留并显示「（当前不适用）」占位 —— 这是继承自上一轮的「不静默丢数据」口径，未改。",
+    "docs/PHASE4-INTEGRATION.md:151 的「见下方 §3.3」仍是断链（全文档无 §3.3）。",
+    "progress.md 看板仍停留在旧状态（T011-T014 全为「⏳ 待执行」），本轮未改。",
+    "data/project.json 仍是 __t_proj__ / __t_eq__ 哨兵值（早前测试遗留），用户尚未裁决是否清理。",
+    "data/devices.json 当前为空数组（器件库一条记录都没有）。",
+    "git 从未提交；tasks/active/ 仍有多份已完成任务书未归档。"
+  ]
+}

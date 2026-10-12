@@ -1,0 +1,34 @@
+{
+  "task_id": "phase3-006",
+  "title": "BOM预览与导出",
+  "status": "DONE_SUBMITTED",
+  "completed_at": "2026-10-06T05:51:56Z",
+  "completion_time": "2026-10-06T05:51:56Z",
+  "files_created": [],
+  "files_modified": [
+    "templates/index.html",
+    "static/js/editor.js",
+    "static/css/style.css"
+  ],
+  "self_check_results": {
+    "bom_entry_visible_in_header": "PASS",
+    "open_bom_shows_all_saved_nodes": "PASS",
+    "table_columns_correct": "PASS",
+    "three_executor_types_shown_grouped": "PASS",
+    "bom_summary_counts_correct": "PASS",
+    "export_csv_downloaded": "PASS",
+    "csv_utf8_with_bom_chinese_ok": "PASS",
+    "deleted_node_absent_after_reopen": "PASS",
+    "reopen_refetches_api_nodes": "PASS",
+    "drag_create_still_works_post_201": "PASS",
+    "save_node_still_works_put_200": "PASS",
+    "connect_still_works_put_200": "PASS",
+    "bom_reflects_newly_created_node": "PASS",
+    "app_py_start_no_error": "PASS",
+    "app_py_shutdown_port_free": "PASS",
+    "utf8_no_bom": "PASS",
+    "no_js_pageerror": "PASS"
+  },
+  "notes": "【备份】templates/index.html、static/js/editor.js、static/css/style.css 三个目标文件均已存在 phase3-003 建立的同名 .bak（时间戳 11:19），按 COLLABORATION-ISSUES Issue 001 裁定「同一文件只保留一份 .bak」，本轮已存在 .bak 副本，未额外创建，原 .bak 保持不动。【临时数据】已清理自检临时文件：自检过程中后端写入的 data/nodes.json（含 4 个播种节点 + 拖拽新建节点 + 连线写入）已删除，data/ 目录恢复为任务前的空目录状态（Issue 005）；播种脚本、Playwright 脚本、下载目录、服务日志均写在系统临时目录并在结束后删除，已用 find 复核工作区内无 *.tmp / nodes.json 残留。【端口】自检前 netstat 查 5000 端口为空闲，故本轮用固定解释器 C:/Users/YFB/AppData/Local/Programs/Python/Python312/python.exe 自建实例（PID 32888，监听 5000），全程未 taskkill 任何他人进程。复核残留进程时发现另有两个 python.exe（PID 18948 运行 supervise.py、PID 34908 运行 D:/我的项目/workbuddy项目/.../watch2.py，属用户其他工具），未触碰、未终止。【服务自检等效验证】按 EXECUTOR-GUIDE「自检特殊规则」，对 PID 32888 执行 taskkill /F /T 终止本轮自己启动的进程树 → 复核 5000 无任何 LISTENING → 复核无任何 app.py 相关 python 进程残留（按命令行过滤）→ 等效通过。【自检方式】playwright-core 1.62.1 + 本机 Chrome headless，真实驱动页面操作（非目视、非仅读代码），14 项断言全 PASS；POST/PUT/DELETE 由 page.on('response') 抓取状态码并与 Flask 服务端日志双重核对；CSV 走真实 download 事件落盘后按字节校验前 3 字节为 EF BB BF，再用 UTF-8 解码核对中文与表头。BOM 的 executor 数据在自检中通过 /api/nodes 播种（UI 目前没有 executor 录入入口），符合任务书「BOM 数据来源于 /api/nodes」的设计。【口径不一致-1】类型列显示中文名（气缸/伺服/指示灯…），任务书示例伪代码用 raw exec.type。理由：界面面向中文工程师，且原始值并未丢失——分组标题行同时显示两者（如「气缸 (cylinder)」）；CSV 与表格口径保持一致。【口径不一致-2】数量列按「一个节点一件元器件」恒为 1，聚合数量由分组标题行的「小计：N」承载。理由：任务书 generateBomRow 示例即 count: 1，且其「关键设计」第 3 条只要求「按执行器类型聚合统计数量」，故按类型分组小计即满足；不额外按型号去重合并，避免行数被压缩后无法逐节点核对。【口径不一致-3】executor.type 为空的节点（拖拽新建的 step 节点、end 节点等）单独归入「未指定」分组。理由：任务书未定义无 executor 节点的归属；若不单列，这类节点会从 BOM 中消失，与自检项「列出所有已保存节点」冲突。【口径不一致-4】在前端 node 对象上新增 executor / detection 两个字段（loadNodes、createNode 的映射处）。理由：任务书要求 BOM 读取 node.executor，而既有映射只保留 name/type/notes/outcomes/flow，executor 会被丢弃，不补则该功能无法实现。已确认不影响后端：保存与拖拽同步仍只 PUT name/type/notes，后端 update_node 为部分更新（_merge/_OPTIONAL_FIELDS），executor 不会被清空；PUT 负载与 phase3-005 完全一致。【口径不一致-5】loadBomData() 在发请求前先清空旧表格（tbody 置空 + bomRows 归零）。理由：自检首轮发现「关闭再打开」时旧表格会短暂保留在 DOM 中，容易被当成最新数据读走（本轮首跑即因此误判 2 项）；任务书约束 3 要求「BOM 数据实时从后端同步」，先清空是对该约束的保护性实现。【口径不一致-6】BOM 面板打开时拦截键盘事件：Esc 关闭面板，Delete 等按键不下传到画布。理由：查看 BOM 时按 Delete 会删掉画布上选中的节点，属高风险误操作，沿用 Issue 004「交互设计有风险时采用更安全方案」的处理惯例。【口径不一致-7】「按执行器类型分组统计」实现为表格内的分组标题行 + 小计，而非独立的统计区块。理由：任务书只要求「支持按执行器类型分组统计」，未指定呈现形式；分组标题行与明细同屏，避免两处数据不同步。【附注-未修项】executor.control_mode（气缸的单/双电控）未纳入规格列，因任务书示例的规格仅由 parameters 展开而来；如需纳入 BOM，请另行下修复单（本轮不自作主张扩展口径）。【Issue 003 复核】本轮未发现 docs/ 与 core/ 之间新增的不一致；docs/SCHEMA.md §5 bom_summary 是 Agent 1 的后端产出，与本轮纯前端预览不构成冲突。",
+  "git_hash_if_available": null
+}

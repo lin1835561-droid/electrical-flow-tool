@@ -1,0 +1,31 @@
+{
+  "task_id": "phase3-005",
+  "title": "属性面板增强与失败处理分支",
+  "status": "DONE_SUBMITTED",
+  "completed_at": "2026-10-06T04:24:26Z",
+  "completion_time": "2026-10-06T04:24:26Z",
+  "files_created": [],
+  "files_modified": [
+    "templates/index.html",
+    "static/js/editor.js",
+    "static/css/style.css"
+  ],
+  "self_check_results": {
+    "flow_section_appears_on_node_select": "PASS",
+    "fail_action_has_five_options": "PASS",
+    "timeout_input_default_5000": "PASS",
+    "success_target_lists_all_other_nodes": "PASS",
+    "fail_target_lists_all_other_nodes": "PASS",
+    "save_flow_button_put_200": "PASS",
+    "flow_values_persisted_after_reload": "PASS",
+    "fail_action_debounced_autosave_put_200": "PASS",
+    "cascade_removes_deleted_node_from_selectors": "PASS",
+    "app_py_start_no_error": "PASS",
+    "app_py_shutdown_port_free": "PASS",
+    "flow_target_renders_connection_on_canvas": "PASS",
+    "utf8_no_bom": "PASS",
+    "no_js_pageerror": "PASS"
+  },
+  "notes": "【备份】目标三个文件均已存在 phase3-003 建立的同名 .bak（templates/index.html.bak、static/js/editor.js.bak、static/css/style.css.bak），按 COLLABORATION-ISSUES Issue 001 裁定「同一文件只保留一份 .bak」，本轮未额外创建任何备份，原 .bak 保持不动、内容仍为 phase3-003 版本。【临时数据】已清理自检临时文件：自检过程中后端写入的 data/nodes.json（含测试节点）已删除，data/ 目录恢复为任务前的空目录状态（Issue 005）。自检脚本写在系统临时目录并在结束后删除，工作区内零残留。【端口】自检前 netstat 发现 5000 被占用（PID 32668，创建于 12:06:36）。按 Issue 002 新规先用 curl /api/ping（返回 {\"status\":\"ok\"}）与 curl /（HTTP 200，且已渲染本轮新增的 #flow-section）确认是本项目 Flask 实例 → 直接复用，全程未执行任何 taskkill（5000 实例至报告落盘时仍 LISTENING 且 ping 正常）。为单独验证「python app.py 启动正常」，另在 127.0.0.1:5057 起了自建实例（非 5000、非他人进程），确认无 traceback（日志仅 Flask banner + 两条 GET 200）、/api/ping 与 / 均正常后只终止自己起的这一个进程，复核 5057 无任何监听/连接 —— 即服务类自检的等效验证方式。【自检方式】复用 5000 实例 + playwright-core 1.62.1 驱动本机 Chrome headless 真实操作页面（非目视、非仅读代码），断言 17 项全 PASS；所有 PUT 由 page.on('response') 实际抓取并校验 HTTP 200 与响应体。【口径不一致-1】#flow-fail-section 包装层：任务书 CSS 段要求 #flow-fail-section 红色边框高亮，但 HTML 片段里并没有这个元素。理由：不新增该容器则失败相关字段无处挂载，故把「失败动作 + 失败→下一个节点」两项包进 <div id=\"flow-fail-section\">，按任务书要求做红色边框高亮。【口径不一致-2】flow 与 outcomes 同步：任务书伪代码只写「update n.flow.* → debounced save（PUT {flow}）」。我在写回 flow 的同时用 upsertOutcome() 同步维护 n.outcomes，防抖 PUT 体也一并带上 outcomes。理由：phase3-004 的画布连线由 outcomes 推导，若只写 flow，用户在「成功→下一个节点」下拉框里选完目标后画布上不会出现连线，形成「下拉框显示 A、画布却没有线」的双口径矛盾；而反向（画布连线后）phase3-004 本来就是 outcomes 与 flow 一起写，单向写会让两个入口行为不一致。改后两个入口等价，未重写 phase3-004 任何既有逻辑（复用同一 outcomes 结构与 action_type 口径）。【口径不一致-3】进入条件输入框不触发 render：任务书伪代码注释写「进入条件 input → onInput → update n.flow.entry_condition → render」。我去掉了这一步 render。理由：render() 会经 refreshFlowSection() 重设 input.value，中文输入法逐字输入时光标会被拽到末尾；进入条件不参与画布绘制，无需重绘。【口径不一致-4】saveFlow() 用 ensureFlow(n) 兜底：任务书伪代码写 if (!n || !n.flow) return;，改为先 ensureFlow(n) 补齐默认值再保存。理由：节点若因历史数据缺失 flow，保存按钮会静默失效；补齐后与 core/schema.py 里 Flow 的默认结构一致（entry_condition=\"\"、on_fail_action=\"alarm_stop\"、timeout_ms=5000）。【口径不一致-5】#flow-section 的内联 display:none 保留、由 JS 显式切换。理由：任务书片段自带该内联样式，若只写内联而无 JS 撤销则整个区域永久不可见（自检项 1 无法成立），故保留内联，由 refreshFlowSection() 在选中/取消选中时显式 display:block / none。【流程异常报备】本轮不是 12:14 定时触发的那一趟 —— 至 12:16 该定时任务仍停在 scheduledAt=2026-10-06T12:14 未执行（无锁、无执行记忆条目、无结果报告，说明触发未被投递）。本轮为用户手动唤醒的补跑，因此 Step 4 占锁发生得偏晚（自检完成之后才写入 .executor.lock，锁持有窗口约 12:24–12:2x），特此报备；链子已按 Step 11 重排，未断。【其他】未修改任何 Python 后端文件（app.py / core/* / config.py）、docs/ 下文档、.gitignore，也未改动 task_queue.json 其他任务条目；未执行任何 git 命令。docs/SCHEMA.md §2 漏列 outcomes 的遗留问题（Issue 003）本轮不涉及、未改动。",
+  "git_hash_if_available": null
+}

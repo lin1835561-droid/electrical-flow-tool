@@ -1,0 +1,68 @@
+{
+  "task_id": "phase3-update2-009",
+  "title": "工程文件化：另存为（系统对话框）+ 打开（整体导入 + 自动备份）",
+  "status": "done",
+  "date": "2026-10-08",
+  "background": "用户反馈：导出 JSON 和保存项目都无法选择目标文件夹，且希望能把工程存成文件、下次打开继续编辑。",
+  "key_findings": [
+    "「保存项目」按钮实际只提交 3 个文本字段（project.name / equipment_name / description），节点与连线是即时自动保存到服务器的，用户对此有认知偏差。",
+    "项目原本没有任何『打开/导入』能力，导出的 JSON 存出去就回不来（只能手工拷进 data/ 目录），属于功能缺口。",
+    "后端 schema.Node 不含 x/y 坐标：前端 loadNodes() 按网格自动排布（node.x = 80 + (i%3)*220）。因此导入导出完全不涉及坐标，无需处理。",
+    "浏览器沙箱限制：<a download> 触发的下载路径由浏览器决定，网页 JS 无权指定；要弹系统『另存为』必须用 File System Access API。",
+    "showSaveFilePicker() 必须在用户点击的同一轮内调用，不能被 await 打断，否则抛 SecurityError —— 因此流程必须改为『先弹框选路径，再取数据』。",
+    "导出改造前 exportProjectJSON() 曾硬编码 schema_version 为提交值，已改为使用 /api/project 返回的真实 schema_version。"
+  ],
+  "changes": {
+    "backend": [
+      {
+        "file": "core/transfer_api.py",
+        "type": "new",
+        "detail": "新增 Blueprint，提供 POST /api/import：整体覆盖导入工程文件。顺序固定为『先快照、再覆盖』，快照写入 data/backups/<项目名>_<时间戳>.json，只保留最近 10 份。节点经 build_imported_node 规整，node_id 重复时自动顺延。"
+      },
+      {
+        "file": "core/node_api.py",
+        "type": "modified",
+        "detail": "新增两个公开函数：save_nodes()（整体覆盖 nodes.json，写入前逐个规范化）与 build_imported_node()（按 schema.Node 规整外部导入节点，宽容处理缺失/非法字段）。"
+      },
+      {
+        "file": "app.py",
+        "type": "modified",
+        "detail": "注册 transfer_bp；更新模块文档字符串的端点清单。"
+      }
+    ],
+    "frontend": [
+      {
+        "file": "static/js/editor.js",
+        "type": "modified",
+        "detail": "exportProjectJSON() 改造：优先调用 showSaveFilePicker() 弹系统另存为对话框（可自选文件夹、改文件名），AbortError 静默取消，不支持或写入失败时降级为原 <a download> 下载。流程为『点击→弹框→取数据→写入』。"
+      },
+      {
+        "file": "static/js/editor.js",
+        "type": "modified",
+        "detail": "新增 currentProjectMeta() / openProjectFile() / onOpenFileChosen() / bindFileOpen()。打开流程：选文件→JSON 解析→结构校验→confirm 确认（含文件与当前工程的节点数对比、说明会自动备份）→POST /api/import→重新加载项目信息/节点/器件→render。"
+      },
+      {
+        "file": "templates/index.html",
+        "type": "modified",
+        "detail": "Header 新增「打开…」按钮与隐藏的 <input type=\"file\" id=\"file-open\">；「导出 JSON」改名为「另存为…」；「保存项目」改名为「保存项目信息」（消除与『存成文件』的歧义）。"
+      }
+    ]
+  },
+  "verification": {
+    "method": "Playwright-core + 本机 Chrome，真实鼠标事件；系统对话框用注入桩捕获调用参数与写入内容，真实路径另用 filechooser 事件验证。",
+    "result": "36/36 通过",
+    "coverage": [
+      "另存为：对话框被调用、默认文件名规则、JSON 类型过滤、写入内容四键完整、节点数与后端一致、状态栏提示、用户取消不写入、浏览器不支持时降级下载、只读不改数据",
+      "打开：真实路径（点按钮→文件选择器→选文件）、导入请求 200、前后端磁盘三处节点数一致、项目名与器件库被覆盖、executors/outcomes/flow 数组字段完整保留、导入前自动备份、取消确认数据不动、非法 JSON 拦截、缺 nodes 拦截",
+      "往返一致性：导入后再另存为，节点数/节点名/项目名与源文件一致",
+      "回归：「保存项目信息」仍正常落盘、按钮文案正确、全程无 JS 报错"
+    ],
+    "data_integrity": "自检前后 data/ 三个 json 文件 MD5 完全一致，测试产生的 data/backups/ 已清理，临时文件已删除。",
+    "note": "首版自检脚本曾报 B 组大面积失败，经独立诊断脚本确认是测试脚本自身缺陷（等待时长不足、对同一文件重复 setInputFiles 不触发 change），生产代码两条路径（真实文件选择器 / 手动 File 事件）实测均正常，未改动生产逻辑。"
+  },
+  "remaining": [
+    "docs/SCHEMA.md 与 docs/PHASE4-INTEGRATION.md 仍声称 v1.2 已删除 entry_devices/outcomes/operator_action，与代码实际不符，待对齐。",
+    "git 自 Phase 3 起从未提交，static/、core/、data/ 多处 untracked。",
+    "tasks/active/ 存在已完成的 md 未归档。"
+  ]
+}

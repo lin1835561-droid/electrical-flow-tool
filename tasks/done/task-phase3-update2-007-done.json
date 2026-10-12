@@ -1,0 +1,116 @@
+{
+  "task_id": "task-phase3-update2-007",
+  "title": "画布视图改造：滚轮翻页 + 拖拽平移 + 锚点缩放（方案 B）",
+  "phase": "phase3-update2",
+  "status": "done",
+  "completed_at": "2026-10-08",
+  "requirement": "用户反馈「流程图写长了，鼠标滚轮无法往下翻」，选择方案 B：视口平移 + 缩放（Figma 式操作）",
+  "root_cause": [
+    {
+      "id": "RC-1",
+      "title": "SVG 高度被钉死在容器高度上",
+      "detail": "CSS 里 #main-svg { height: 100% }，SVG 元素永远等于容器可视高度，流程图再长容器也不认为需要滚动 → 滚动条根本不出现（实测 scrollHeight === clientHeight === 579）。这是「翻不动」的主因。",
+      "fix": "改为 min-height: 100%，高度由 JS 按节点实际范围写入内联 style，产生原生滚动条"
+    },
+    {
+      "id": "RC-2",
+      "title": "滚轮监听挂在 SVG 上劫持了原生滚动",
+      "detail": "svg.addEventListener('wheel') 即使在 !evt.ctrlKey 时提前 return，事件也已被 SVG 截获，不会冒泡给 .canvas-container，导致不按 Ctrl 就完全翻不动。",
+      "fix": "裸滚轮不拦截、不 preventDefault，放行给浏览器原生滚动；仅 Ctrl/⌘+滚轮才 preventDefault 并缩放"
+    }
+  ],
+  "changes": [
+    {
+      "file": "static/js/editor.js",
+      "items": [
+        "新增 panX / panY / panState 全局状态",
+        "svgPoint() 补上平移量换算：(clientX - rect.left - panX*zoom) / zoom",
+        "applyZoom() 改为对5 个图层统一施加 translate(panX,panY) scale(zoom)",
+        "新增 computeCanvasHeight() / updateCanvasSize()：按节点包围盒撑开 SVG 高度",
+        "新增 resetView()：缩放回 100%、平移与滚动全部归零",
+        "mousedown 空白分支新增 panState 起点记录 + .panning 光标类",
+        "mousemove/mouseup 新增平移分支；dragConn → panState → dragState 三级互斥",
+        "bindZoom() 改为裸滚轮放行 + Ctrl 滚轮以鼠标为锚点缩放",
+        "syncStatus() 增加平移量显示"
+      ]
+    },
+    { "file": "static/css/style.css", "items": ["#main-svg height:100% → min-height:100% + JS 内联高度", "新增 #main-svg.panning 抓取光标", "新增工具栏「视图」区样式（.toolbar-h3-gap / .toolbar-tip / .toolbar-btn）"] },
+    { "file": "templates/index.html", "items": ["左侧工具栏新增「视图」区：操作提示文案 + ⟲ 复位视图按钮"] }
+  ],
+  "design_decisions": [
+    {
+      "topic": "pan 与 scroll 的关系",
+      "resolution": "两者不是叠加关系，作用于不同环节，因此并存而不互相换算：pan 存在图层 transform 里（图层把内容推到 SVG 内某位置），scroll 是浏览器原生滚动（整个 SVG 在容器内滚动）。拖拽平移改 pan，滚轮翻页改 scroll。",
+      "rejected": "最初设计了 pan↔scroll 互相同步的逻辑，会造成双重偏移，已废弃"
+    },
+    {
+      "topic": "缩放锚点",
+      "resolution": "以鼠标位置为锚点缩放：缩放前后光标下的逻辑坐标保持不变，缩放时视野不会跑偏"
+    },
+    { "topic": "是否溢出只按内容跨度判断",
+      "resolution": "留白 CANVAS_PAD(240) 不参与溢出判定。早前把 480px 留白算进判断，导致 6 个节点（跨 140px）+480=620 > 579 被误判为溢出，冒出 41px 空滚动条。"
+    }
+  ],
+  "bugs_found_and_fixed": [
+    {
+      "during": "自检",
+      "title": "平移方向反了",
+      "detail": "写成 panX = 起点pan + 鼠标位移/zoom，导致「鼠标向下拖 → 内容跑得更远」。改为减号，符合「抓住内容拖动」的直觉。",
+      "type": "生产代码 bug"
+    }
+  ],
+  "bugs_in_tests_not_in_code": [
+    {
+      "title": "拖动落点误判",
+      "detail": "测试脚本用了平移缩放之前的缓存坐标去点节点，节点已移出视口，实际点到的是 header。elementFromPoint 返回 HEADER 即铁证。改用实时屏幕坐标 + 只挑视口内可命中节点后，误差仅 2-5px（网格吸附范围内）。",
+      "type": "测试脚本缺陷"
+    },
+    {
+      "title": "平移方向断言写反",
+      "detail": "断言 panY < 0，但正确行为就是 panY > 0（鼠标上拖 → panY 增大 → 内容跟着走）。修正断言。",
+      "type": "测试脚本缺陷"
+    },
+    { "title": "favicon 404 误判为 JS 报错", "detail": "浏览器自动请求 /favicon.ico 产生 404，与改动无关，已在断言中排除", "type": "测试脚本噪声" }
+  ],
+  "selfcheck": {
+    "method": "Playwright-core + 本机 Chrome，真实鼠标滚轮/拖拽事件回放",
+    "passed": "16 / 16",
+    "cases": [
+      "短内容时不产生多余滚动条",
+      "长流程撑开画布 → 出现纵向滚动条",
+      "SVG 内联高度 > 容器可视高度",
+      "鼠标滚轮真的把画布往下翻了（scrollTop 0 → 600）",
+      "滚轮能滚到最底部（scrollTop 2011 = maxScroll）",
+      "最后一个节点完整滚入视野（原始诉求达成）",
+      "滚轮也能往上翻回顶部",
+      "Ctrl+滚轮缩放仍生效",
+      "缩放后画布高度随之调整",
+      "鼠标向上拖 → panY 变大（方向正确）",
+      "松手后无 panning 类残留",
+      "平移+缩放后节点拖动落点准确（x/y，误差 0px）",
+      "复位：缩放/平移/滚动全部归零",
+      "无 JS 报错（已排除 favicon 404）"
+    ]
+  },
+  "data_integrity": {
+    "files": ["data/nodes.json", "data/devices.json", "data/project.json"],
+    "result": "自检前后 MD5 完全一致，未污染用户数据"
+  },
+  "controls": {
+    "滚轮": "上下翻动画布（浏览器原生滚动）",
+    "Ctrl + 滚轮": "以鼠标为锚点缩放（50% ~ 200%）",
+    "拖动空白处": "平移视野",
+    "左侧「⟲ 复位视图」按钮": "缩放回 100%、视野归零",
+    "快捷键": "Esc 仍可退出连线模式"
+  },
+  "notes": [
+    "宽度方向暂不撑开：SVG 宽度固定铺满容器，横向超宽内容靠平移 + 缩放查看。纵向（用户实际痛点）已支持原生滚动。",
+    "平移/缩放纯前端状态，不写入后端，不影响节点数据。"
+  ],
+  "leftover": [
+    "docs/SCHEMA.md 与 docs/PHASE4-INTEGRATION.md 仍声明 v1.2 已删除 entry_devices / outcomes / operator_action，与代码实际状态矛盾（代码里字段都还在，outcomes[] 仍是权威字段），待按「改法 A」对齐文档",
+    "docs/PHASE4-INTEGRATION.md 未补本次拖拽连线与视图操作章节",
+    "git 从 Phase 3 开至今未提交，static/ core/ data/ 仍为 untracked",
+    "tasks/active/ 下10 份已完成任务的 md 未归档到 tasks/done/"
+  ]
+}

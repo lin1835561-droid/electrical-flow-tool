@@ -1,0 +1,94 @@
+{
+  "task_id": "task-phase3-update2-004",
+  "title": "四项改动落地：Bug1 confirm 二次确认 / Bug4 actuator_output 放开反馈 / Bug3 修测试脚本 selector / R8 Step1 连线双读",
+  "status": "done",
+  "completed_at": "2026-10-07T11:20:00+08:00",
+  "executor": "WorkBuddy",
+  "authorization": "用户最终决策表（Bug1 方案B confirm / Bug4 改 / Bug3 修测试脚本 / R8 只做 Step 1；entry_condition、entry_devices、operator_action 本次不动）",
+
+  "changes": [
+    {
+      "id": "Bug 1",
+      "title": "切换 function 时弹 confirm 二次确认",
+      "approach": "方案 B：新增 applyFunctionChange(n, nextFn)。当新角色不承载某侧内容（rule.exec/detect 为 false）而该侧已有数据时，弹 confirm 说明将清空的数量与内容；用户取消则整个切换不生效且下拉回滚。",
+      "files": ["static/js/editor.js"],
+      "key_lines": "新增 applyFunctionChange()；bindSignalFields() 的 funcEl change 回调改为调用它，取消时 funcEl.value 回滚",
+      "safety": "任何路径都不会静默丢数据；清空只发生在用户显式点「确定」之后"
+    },
+    {
+      "id": "Bug 4",
+      "title": "actuator_output 允许同时录入配套反馈",
+      "approach": "FUNCTION_SECTION_RULES.actuator_output.detect 改为 true",
+      "files": ["static/js/editor.js"],
+      "known_tradeoff": "改后 actuator_output 与 other 规则完全一致，规则表只剩 safety_input 一个特例（已在代码注释中标注）",
+      "regression_guard": "批次 A 的「已有数据强制显示」兜底规则未受影响"
+    },
+    {
+      "id": "Bug 3",
+      "title": "修测试脚本连线手柄 selector（不改生产代码）",
+      "approach": "核实后确认生产代码 editor.js:91/303/2679 用的 .connect-handle 是对的；错选择器 .connect-handle-circle 只存在于测试脚本。改为 .connect-handle-bg（L307 的 r=10 实心 circle，坐标即端点本身）。",
+      "files": ["test_clean.py", "test_interact.py"],
+      "side_fix": "test_clean.py 另有一个先于本轮存在的 SyntaxError（def inner 内是裸 JS 未包字符串，且 get_state 缺收尾括号 → 整文件 unmatched '}'），一并修正，否则脚本根本跑不起来",
+      "not_run": "该脚本第 9-10 行会清空 data/nodes.json，故只做语法编译校验，未运行"
+    },
+    {
+      "id": "R8 Step 1",
+      "title": "deriveConnections / refreshConnectionsList 改双读过渡",
+      "approach": "outcomes[] 优先 + flow.on_success_next_step / on_fail_next_step 兜底，同一 action_type 去重。存量数据走老分支行为不变；只有 flow 的数据也能画线。",
+      "files": ["static/js/svg-render.js", "static/js/editor.js"],
+      "step2_3_pending": "Step 2（移除 outcomes 写入：createConnection / bindFlowBindings / upsertOutcome / cascadeCleanup）本次未做，等Phase 4 Agent 落地后再议",
+      "note": "createConnection 现状已是双写（outcomes 与 flow 同步 PUT），所以双读是零风险纯增强"
+    }
+  ],
+
+  "self_check": {
+    "method": "真Chrome（playwright-core + 本机 Chrome headless）端到端，脚本 C:/Users/YFB/AppData/Local/Temp/ef3_s4_check.js",
+    "result": "28/28 PASS",
+    "coverage": [
+      "Bug4：actuator_output 下执行区与反馈区均可见、两区各可加卡片",
+      "Bug1：切到 status_feedback 弹 confirm 且文案含「1 个动作」；取消后 function/数据/下拉三者全部回滚；确认后动作清空而反馈（该角色仍承载）未被误清；空节点切换不弹窗",
+      "Bug3：.connect-handle 与 .connect-handle-bg 均存在、.connect-handle-circle 确不存在、点手柄有响应（不再被静默跳过）",
+      "R8：outcomes+flow 双写能画线；只有 flow 没有 outcomes 由兜底画出；只有 outcomes 没有 flow 老数据不丢；连线列表面板同步",
+      "回归：动作/反馈卡片回填（批次C）、前置条件器件回填（批次B）、DO/DI 标识与 merge 隐藏三区（批次A）"
+    ]
+  },
+
+  "test_script_bugs_fixed": [
+    "原生 select 上 page.selectOption 在 headless 下持续等可见性 → 改为 evaluate 赋值 + dispatchEvent(change)",
+    "section 可见性用 offsetParent 判断不可靠 → 改用 style.display",
+    "page.once('dialog') 与常驻 dialog 监听器抢同一弹窗导致 'already handled' → 改为 acceptNext 开关统一控制",
+    "卡片是内存态，不点保存后端仍为空 → B 组补saveNode() 落库",
+    "脚本状态起点不确定 → B 组前用 API 强制重置 node1"
+  ],
+
+  "files_modified": [
+    "static/js/editor.js",
+    "static/js/svg-render.js",
+    "test_clean.py",
+    "test_interact.py"
+  ],
+  "files_created": [],
+
+  "data_safety": {
+    "snapshot": "/tmp/ef3_s4_snapshot/",
+    "restored": true,
+    "md5_verified": true,
+    "note": "自检前后 data/{nodes,devices,project}.json md5 逐个一致（devices d7517139… / nodes d7b6217c… / project cb8bd08e…）"
+  },
+
+  "not_touched": [
+    "docs/SCHEMA.md、docs/PHASE4-INTEGRATION.md —— 本次只改前端行为与测试脚本，契约字段无新增无删除",
+    "core/*.py 后端 —— 四项改动均不涉及后端",
+    "entry_condition / entry_devices / operator_action —— 按用户决策保留不动",
+    "outcomes 写入侧（createConnection / upsertOutcome / cascadeCleanup）—— R8 Step 2/3 暂不执行"
+  ],
+
+  "git": "未执行。延续 phase3-001~006 及 update2-001~003 的惯例「提交由项目所有者完成」。当前工作区累计多轮产物仍未提交，等用户决定是否提交与如何拆包。",
+
+  "open_items": [
+    "R8 Step 2/3：待验证稳定后再议是否停写 outcomes",
+    "test_clean.py / test_interact.py 修好了但未实跑（test_clean 会清空 data/nodes.json，需先备份或改脚本加 dry-run 开关）",
+    "git 提交决策（延续多轮未决）",
+    "data/project.json 仍是历史测试残留 __t_proj__/__t_eq__（非本轮产生，未动）"
+  ]
+}

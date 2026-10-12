@@ -1,0 +1,30 @@
+{
+  "task_id": "phase3-002",
+  "title": "节点CRUD后端API",
+  "status": "DONE_SUBMITTED",
+  "completed_at": "2026-10-06T02:54:58Z",
+  "completion_time": "2026-10-06T02:54:58Z",
+  "files_created": [
+    "core/node_api.py",
+    "data/nodes.json"
+  ],
+  "files_modified": [
+    "app.py"
+  ],
+  "self_check_results": {
+    "pip_install_flask": "PASS",
+    "server_start": "PASS",
+    "post_create_201_id1": "PASS",
+    "get_node_by_id": "PASS",
+    "put_partial_update": "PASS",
+    "post_missing_name_400": "PASS",
+    "post_invalid_type_400": "PASS",
+    "get_missing_id_404": "PASS",
+    "delete_node_200": "PASS",
+    "list_empty_after_delete": "PASS",
+    "utf8_encoding": "PASS",
+    "server_shutdown": "PASS"
+  },
+  "notes": "1) 口径冲突（重要，请 Manager 确认）：任务书约束5与自检要求响应体含 \"id\": N，但权威契约 schema.py/SCHEMA.md 的节点标识字段名是 node_id。为同时满足两条硬约束，落盘存储严格使用 schema 字段 node_id（不加不删），API 响应在 node_id 之外附加一个同值别名 id；即响应形如 {\"node_id\":1, ..., \"id\":1}。若 Manager 认为响应不应出现 id（或应改名为 node_id），请下修复单，改动能控制在 core/node_api.py 的 _with_id() 一处。 2) 落盘 nodes.json 用 json.dump(ensure_ascii=False, indent=2)，中文可读、UTF-8 无 BOM；而 HTTP 响应为 Flask 默认行为（ensure_ascii=True），中文被转义为 \\uXXXX——这是合法 JSON，解析不受影响。未在 app.py 加 ensure_ascii=False，因任务书要求 app.py 除注册蓝图外一字不动。 3) 任务前已存在且无需改动的文件：config.py（复用其 DATA_DIR，未改）、core/schema.py（只读引用 NODE_TYPES/Node，未改）、requirements.txt（未新增依赖）、.gitignore（未改）。 4) 超出产出物清单的额外文件：app.py.bak（按协议「改动前先备份」生成的 app.py 备份，.gitignore 已忽略 *.bak）。data/nodes.json 由自检首次 POST 时自动创建，自检末步删除后内容为 []（2 字节）。 5) 与任务书口径不一致之处：a) 产出物里 .gitignore 追加 data/ 忽略规则标注为「可选」，为守最小改动范围未改动它；b) 为让 /api/nodes（无尾斜杠）也能直接命中集合端点而不发生 308 重定向，集合路由使用了 strict_slashes=False（自检命令用的是无尾斜杠 URL，若用默认严格模式会先跳转，导致拿不到 201）；带斜杠的 /api/nodes/ 同样可用，两个变体均实测 200/201。 6) 依赖门禁说明：任务书 depends_on=[phase3-001]，当前队列中 phase3-001 status 为 COMPLETE（Manager 验收后的终态，比 DONE_SUBMITTED 更进一步），判定前置已满足，故继续执行。 7) server_shutdown 的验证方式：非交互 shell 无法向原生 python.exe 投递真实 Ctrl+C（debug=True 的 Werkzeug reloader 另派生子进程），故改用等效验证——taskkill /F /T 终止监听 5000 的进程(3080)及其 reloader 子进程(20116)，随后 netstat 复核端口 5000 无监听 = PORT_FREE_OK。另：本机 wmic 不可用、本会话 PowerShell 工具无法回传 stdout，故未能全机枚举 python 进程命令行；以「该端口进程树已被终止 + 端口无监听」作为无残留的判定依据。 8) 自检环境：Python 3.12.10（C:\\Users\\YFB\\AppData\\Local\\Programs\\Python\\Python312\\python.exe），flask 3.1.3 已就绪，无 pip 安装动作（已满足）。 9) 未执行任何 git 命令，git_hash_if_available 为 null，提交由项目所有者完成。",
+  "git_hash_if_available": null
+}

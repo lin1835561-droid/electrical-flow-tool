@@ -1,0 +1,77 @@
+{
+  "task_id": "phase3-update2-015",
+  "task_alias": "T018",
+  "title": "阀(valve)可关联 + 复制此块 + flow.alarm_tag 报警标识（schema v1.5）",
+  "status": "done",
+  "date": "2026-10-12",
+  "background": "用户在实际绘制取袋机流程图时发现三个问题：①块不能复制，只能重新录入；②两个块做的是同一个报警，后面的 Agent 没法知道是同一个；③取袋吸盘由一只电磁阀控制，是吸盘 DO 动作的复位，但无法关联。用户逐项确认后授权三件全做，报警身份采用「A+B 组合」（能引用器件库同一行就合并 + 手填标识对齐），复制块选择「不带出线」。",
+  "key_findings": [
+    "问题 3 根因在代码里写死了白名单：firstExecIsCylinder() 只判 type === 'cylinder'，其余一律拒绝。用户数据 data/nodes.json 的 #6「取袋吸盘动作2S」执行器类型正是 valve —— 所以必然关联不上。schema.py 的 EXECUTOR_TYPES 本来就含 valve，前端下拉也有「阀」选项，只是关联这一条路把它挡在外面。",
+    "问题 2 在用户数据里已有痕迹：#9「取袋气缸下降到位检测出错报警」与 #11「步骤9取袋气缸下降到位检测出错报警」就是同一条报警，但两者 executors/detections 全空、function 还是 other —— 除了名字没有任何身份信息。名字相似不能作为依据，Agent 无法也不该去猜。",
+    "问题 1 同样在数据里留了证据：#11 是手工抄 #9 的产物（名字里那个「步骤9」就是抄的时候自己加的），因为编辑器只有「新建空块」和「删除」。",
+    "任务书里出现的文件名/函数名依旧不存在（第 N 次）：static/js/sfc-editor.js / side-panel.js / sfc-editor.css / drawNodeShape(ctx, node) / renderSidePanel / updateNode。实际是 static/js/editor.js（单文件）、static/css/style.css、templates/index.html，画布是 SVG（svg-render.js 的 drawNode()）。",
+    "任务书说「function 切换为非 actuator_output → 自动清空 related_action_id」—— 该逻辑已在 T014 重构落地（bindSignalFields 里静默摘除指针），本轮未重复。",
+    "报警标识的落点选择：放 flow.* 而不是 node 顶层或 detection 里 —— flow 已是扩展属性的惯用位置（related_action_id / max_retry_count 都在这），后端 _NESTED_FIELDS + 通用 _merge 能自动带过，无需改后端。",
+    "「同一个器件」和「同一条报警」是两条互不替代的路：device_id 相同解决前者（BOM 去重已按此实现），alarm_tag 相同解决后者（报警位 / HMI 文字这类逻辑信息 device_id 表达不了）。文档里明确写开，避免下游混淆。"
+  ],
+  "changes": {
+    "core_schema_py": [
+      "SCHEMA_VERSION: \"1.4\" → \"1.5\"",
+      "新增 RELATED_ACTION_TYPES = (\"cylinder\", \"valve\") —— 可关联类型的唯一真相（与前端同名常量保持一致）",
+      "Flow 新增 alarm_tag: str = \"\"（同一个报警由多个节点触发时填同一个值）"
+    ],
+    "static_js_editor_js": [
+      "新增 const RELATED_ACTION_TYPES = [\"cylinder\", \"valve\"]；firstExecIsCylinder() → firstExecIsLinkable()；新增 relatedActionTypeTag()（气缸 / 阀 / 不支持 / 未填类型）",
+      "relatedActionCandidates() 排序键改用 firstExecIsLinkable；下拉项后缀由「气缸 / 非气缸」改为「气缸 / 阀 / 未填类型」",
+      "applyRelatedAction() 校验放宽到 RELATED_ACTION_TYPES；拒绝文案改为「只能关联气缸 / 阀动作」",
+      "提示文案「选一个气缸动作」→「选一个气缸 / 阀动作」",
+      "ensureFlow() 补 alarm_tag 键（重建键集，漏一个就会在下次刷新面板时丢掉）",
+      "新增 refreshAlarmSection(n, flow)：按「function === alarm_output 或已有值」控制显隐；值未变不碰 DOM（避免打断输入光标）；在 refreshFlowSection 与 refreshSignalSections 两处调用",
+      "bindFlowBindings 新增 #flow-alarm-tag 的 input（trim 后写入，走 debouncedFlowSync）与 blur（归一显示 + 重算显隐）",
+      "新增复制节点三件套：copyNameOf()（X → X（副本）→ X（副本2），不堆「副本副本」）、freeSlotNear()（右→下→右下→左下找空位，兜底网格）、copySelectedNode()（克隆 executors/detections/notes/function + flow 的 timeout_ms/on_fail_action/max_retry_count/alarm_tag；清掉 related_action_id 与全部出线；坐标换新位）",
+      "bindKeyboard 新增 Ctrl+D → copySelectedNode()（preventDefault，否则被浏览器当书签）"
+    ],
+    "templates_index_html": [
+      "属性面板在「保存」与「删除」之间新增 <button class=\"btn-copy\" onclick=\"copySelectedNode()\">复制此块</button>",
+      "流程控制区新增 #flow-alarm-section（含 #flow-alarm-tag 输入 + 说明），默认 display:none",
+      "关联动作区文案更新：标签「双向气缸」→「双向动作」，提示补上「阀」，注释按 v1.5 改写"
+    ],
+    "static_css_style_css": [
+      "新增 .btn-copy / .btn-copy:hover（中性灰底，与删除同属次级操作）",
+      "新增 #flow-alarm-section（琥珀色卡片，与失败分支的红色区分）+ label / small 样式"
+    ],
+    "data_project_json": [
+      "schema_version: \"1.4\" → \"1.5\"（仅改版本号；工程名 __t_proj__ / __t_eq__ 仍是更早的哨兵值，仍未动）"
+    ],
+    "docs": [
+      "SCHEMA.md：flow 结构补 alarm_tag 与 valve 说明；flow 衔接规则补「双向执行机构适用范围」与「同一条报警」两条；新增 §2.5 报警标识；变更记录把原先写歪的 v1.5 行（日期 2026-10-xx、位置错在 v1.4 之前）改成正式条目并移到 v1.4 之后；新增「v1.4 → v1.5 迁移规则」",
+      "PHASE4-INTEGRATION.md：§2.5 flow 表格补 alarm_tag 行；§3.0 速查补三条；新增 §3.5 报警合并规则（含判定伪码、与 device_id 去重的区别表）"
+    ]
+  },
+  "verification": {
+    "method": "隔离数据第二实例（5011，临时数据目录 + config 四个路径常量全覆盖 + 「实际落盘路径必须在隔离目录」断言）+ 本机 Chrome headless 真浏览器端到端；实时 D:/Projects/electrical-flow-tool/data 全程只读。",
+    "browser_e2e": "40 / 40 通过（A 阀可关联 9 项 / B 不支持器件被拒 3 项 / C 复制此块 8 项 / D Ctrl+D 复制 3 项 / E 报警标识 9 项 / F 回归 5 项 + F5 无报错）",
+    "coverage": [
+      "A1-A5：#6（阀）出现在候选并标注「阀」；#5 标注「气缸」；无执行器的 #1 标注「未填类型」；候选不含自身",
+      "A6-A9：选中 #6 → function 变 actuator_output、executors[0].type 复制为 valve、related_action_id=6，且 GET 复核已落盘",
+      "B1-B3：选到无执行器的 #1 → toast「只能关联气缸 / 阀动作」、关联未被改写、下拉回滚到真实值",
+      "C0-C8：以带 related_action_id=5 与 2 条 outcomes 的 #10 为样本 —— 生成「（副本）」、关联清成 null、出线两条均 null、outcomes 空数组、executors 逐字一致、坐标偏移到右侧空位 (320,420)、type/function 照抄",
+      "D1-D3：Ctrl+D 生成副本；再复制一次得到「（副本2）」而非「（副本）（副本）」；副本 alarm_tag 不残留",
+      "E1-E9：普通节点默认隐藏该区；填入标识后露出并落盘；切节点再切回值仍在（ensureFlow 没丢键）；#11 填同一个标识 → 即「同一条报警」；角色改 alarm_output 时空标识也露出，改回 other 收起",
+      "F1-F5：#10 原有气关联（=5）正常回显、提示文案正常；decision 节点仍显示重试上限区且不显示报警标识区；无 JS 报错、无失败请求（favicon 404 是项目本来就没有该文件，已按 URL 排除）"
+    ],
+    "data_integrity": "data/devices.json 与 data/nodes.json 的 md5 与测试前基线完全一致（d751713988987e9331980363e24189ce / c435d5c1c2e7f38f53b187b29483c01c）；data/project.json 仅 schema_version 由 1.4 → 1.5（有意变更）。",
+    "artifacts": [
+      "screenshots/t018-01-valve-link.png（关联下拉里的「#6 取袋吸盘动作2S（阀）」+ 关联成功 toast + 「复制此块」按钮）",
+      "screenshots/t018-02-alarm-tag.png（报警标识琥珀卡片 + ALM_BAG_PICK）",
+      "screenshots/t018-03-copy-button.png（复制此块按钮特写）"
+    ]
+  },
+  "leftovers": [
+    "data/project.json 里的 project.name = \"__t_proj__\"、equipment_name = \"__t_eq__\" 仍是更早的测试哨兵值 —— 是否清理待用户裁决（本轮仍未动）。",
+    "core/data_store.py 的 _write_json 仍是非原子覆盖，project.json / devices.json 同样存在并发写风险（未在批准范围内）。",
+    "5000 主服务当前已在提供新版前端（静态文件按请求读盘），Python 侧 schema.py 的改动（新增常量 + Flow 默认键）对运行中的进程不产生破坏 —— 因为 flow 走通用 _merge、不从 dataclass 重建；但新建节点若在重启前创建，其 flow 默认字典里不会带 alarm_tag（前端 ensureFlow 会在首次同步时补上）。重启后更干净。",
+    "docs/PHASE4-INTEGRATION.md §3.3 末尾有一段孤立的表格行（| indicator(alarm_output) | … |）从 §3.2 串到了 §3.3 里 —— 本轮未改（不在范围内）。",
+    "tasks/active/ 里仍有已完成的历史任务书；git 从未提交过本项目。"
+  ]
+}

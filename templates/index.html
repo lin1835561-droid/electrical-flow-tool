@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>电气流程工具</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+  <div id="app">
+    <div class="container">
+      <header class="header">
+        <span class="header-title">电气流程工具</span>
+        <button class="header-btn" id="btn-devices" onclick="openDevicePanel()">器件库</button>
+        <button class="header-btn" id="btn-bom" onclick="openBom()">BOM 物料清单</button>
+        <button class="header-btn" id="btn-open" onclick="openProjectFile()">打开…</button>
+        <button class="header-btn" id="btn-export" onclick="exportProjectJSON()">另存为…</button>
+        <!-- 打开工程文件（隐藏的文件选择器，由「打开…」按钮触发） -->
+        <input type="file" id="file-open" accept=".json,application/json" hidden />
+      </header>
+
+      <!-- 设备基础信息区（phase3-update）：项目名称 / 设备名称 / 描述，**输入即自动存**到 /api/project
+           （800ms 防抖，见 editor.js bindProjectInfo / debouncedSaveProject）。
+           phase3-update2-018：移除「保存项目信息」按钮 —— 该按钮只管这三个框，
+           最容易被误当成「总保存」，是用户「改了信息一刷新就丢」的诱因之一。 -->
+      <div id="project-info-bar" class="project-info-bar">
+        <label for="proj-name">项目名称</label>
+        <input type="text" id="proj-name" placeholder="项目名称" />
+        <label for="proj-equipment">设备名称</label>
+        <input type="text" id="proj-equipment" placeholder="设备名称" />
+        <label for="proj-desc">描述</label>
+        <input type="text" id="proj-desc" placeholder="设备描述（可选）" />
+      </div>
+      <div class="workspace">
+        <!-- 左侧工具面板 -->
+        <aside class="toolbar">
+          <h3>元件库</h3>
+          <!-- 符号与画布形状一一对应（v1.4：merge 改圆角矩形、branch 改三角、新增 decision 菱形） -->
+          <div class="tool-item" data-type="step">▭ Step</div>
+          <div class="tool-item" data-type="merge">▢ Merge</div>
+          <div class="tool-item" data-type="branch">▶ Branch</div>
+          <div class="tool-item" data-type="end">■ End</div>
+          <div class="tool-item" data-type="decision">◆ Decision</div>
+
+          <!-- phase3-update2-007：视图操作 -->
+          <h3 class="toolbar-h3-gap">视图</h3>
+          <p class="toolbar-tip">拖动空白处 = 移动视野<br>滚轮 = 上下翻动<br>Ctrl + 滚轮 = 缩放</p>
+          <button class="toolbar-btn" onclick="resetView()" title="缩放回100%、视野归零">⟲ 复位视图</button>
+        </aside>
+
+        <!-- 中间画布区域 -->
+        <main class="canvas-container">
+          <svg id="main-svg" xmlns="http://www.w3.org/2000/svg">
+            <g id="grid-layer"></g>
+            <g id="connections-layer"></g>
+            <g id="drag-layer"></g>
+            <g id="nodes-layer"></g>
+            <g id="selection-layer"></g>
+          </svg>
+        </main>
+
+        <!-- 右侧属性面板 -->
+        <aside class="properties-panel" id="properties-panel">
+          <h3>属性</h3>
+          <p class="no-selection">请选择一个节点</p>
+          <div id="node-properties" style="display:none;">
+            <label>名称</label>
+            <input type="text" id="prop-name" />
+            <label>类型</label>
+            <select id="prop-type">
+              <option value="step">Step</option>
+              <option value="merge">Merge</option>
+              <option value="branch">Branch</option>
+              <option value="end">End</option>
+              <option value="decision">Decision（判断）</option>
+            </select>
+            <label>备注</label>
+            <textarea id="prop-notes" rows="4"></textarea>
+            <!-- phase3-update2-018：移除「保存」按钮。
+                 名称 / 类型 / 备注 / 执行机构 / 检测元件全部改为「输入即自动落库」
+                 （500ms 防抖 debouncedSync），按钮已无作用，反而让人以为非点不可。 -->
+            <button class="btn-copy" onclick="copySelectedNode()">复制此块</button>
+            <button class="btn-delete" onclick="deleteSelectedNode()">删除</button>
+
+            <!-- 结构节点说明（phase3-update2-001）：merge/branch/end 不承载物理器件 -->
+            <div id="node-role-hint" class="node-role-hint" style="display:none;">
+              该节点是流程结构节点（Merge / Branch / End），只描述流程走向、不承载电气器件，因此没有信号角色 / 执行机构 / 检测元件。
+            </div>
+
+            <!-- 关联动作（T014 重构）：录入的第 1 层入口，放在「信号角色」之上。
+                 选一个已存在的气缸 / 阀动作 → 本节点的 function / executors 自动跟着生成，
+                 避免用户先填一堆字段、最后忘记回头填 related_action_id。
+                 v1.5：可关联类型由「气缸」放开到「气缸 + 阀」（吸盘吸住↔复位的电磁阀）。
+                 数据仍写在 flow.related_action_id，导出 JSON 结构不变。
+                 结构节点（merge/branch/end）不显示本区。 -->
+            <div id="related-action-section" style="display:none;">
+              <h4>关联动作 <span class="side-tag side-tag-do">双向动作</span></h4>
+              <label for="related-action-select">关联到（同一器件的反向动作）</label>
+              <select id="related-action-select">
+                <option value="">无</option>
+              </select>
+              <small id="related-action-hint" class="related-action-hint">选一个气缸 / 阀动作 → 本节点自动设为「执行动作（DO）」，并带过同一个器件的类型 / 型号 / 控制方式。</small>
+            </div>
+
+            <!-- 信号角色（phase3-update） -->
+            <div id="function-section">
+              <h4>信号角色</h4>
+              <label for="prop-function">Function</label>
+              <select id="prop-function">
+                <option value="other" selected>其他</option>
+                <option value="actuator_output">执行动作（DO）</option>
+                <option value="status_feedback">状态反馈（DI）</option>
+                <option value="safety_input">安全保护（DI）</option>
+                <option value="operator_action">人工操作（通讯）</option>
+                <option value="alarm_output">报警指示（DO）</option>
+                <option value="alarm_notice">报警提示（无 DO）</option>
+              </select>
+              <!-- DO/DI 标识（phase3-update2-001）：随 function 实时更新 -->
+              <div id="func-io-badge" class="io-badge" style="display:none;"></div>
+            </div>
+
+            <!-- 执行机构（phase3-update2-003）：可增删的动作卡片列表，一个节点可挂多个并行动作 -->
+            <div id="executor-section" style="display:none;">
+              <h4>执行机构 <span class="side-tag side-tag-do">输出侧 · DO</span></h4>
+              <div id="executors-list"></div>
+              <button type="button" class="btn-add-item" id="btn-add-executor">+ 添加动作</button>
+            </div>
+
+            <!-- 检测元件（phase3-update2-003）：可增删的反馈卡片列表 -->
+            <div id="detection-section" style="display:none;">
+              <h4>检测元件 <span class="side-tag side-tag-di">输入侧 · DI</span></h4>
+              <div id="detections-list"></div>
+              <button type="button" class="btn-add-item" id="btn-add-detection">+ 添加反馈</button>
+            </div>
+
+            <!-- 连线（phase3-update2-018 精简）：只留「+ 连接节点」这一个入口。
+                 点它 → 再点目标块，成功线/失败线一次连完（弹窗里选类型），
+                 所以删掉了「出线」标题与出线列表（与画布上的连线重复）。
+                 要删线：点画布上的那条线 → 按 Delete。
+                 流程控制区里原有的「成功→下一个节点 / 失败→下一个节点」两个下拉
+                 是同一件事的第二、三个入口，一并删除。 -->
+            <div id="connection-section">
+              <button class="btn-add-conn" id="btn-add-conn" onclick="startConnect()">+ 连接节点</button>
+            </div>
+
+            <!-- 流程控制（phase3-005）：只保留「失败动作 + 超时 + 重试上限 + 报警内容」，
+                 去向一律由连线决定（见上） -->
+            <div id="flow-section" style="display:none;">
+              <h4>流程控制</h4>
+
+              <!-- phase3-update2-005 T009：移除「进入条件」输入框与「前置条件器件」整块
+                   （前置条件由连线拓扑推导，见 SCHEMA.md §2 迁移说明） -->
+
+              <div id="flow-fail-section">
+                <label>失败动作</label>
+                <select id="flow-fail-action">
+                  <option value="alarm_stop">报警停止</option>
+                  <option value="alarm_pause">报警暂停</option>
+                  <option value="retry">重试</option>
+                  <option value="ignore">忽略</option>
+                  <option value="rollback">回滚</option>
+                </select>
+              </div>
+
+              <!-- v1.4：decision 节点专属 —— 重试计数器上限。
+                   留空 = 不限次（写 null）；填了数字，Agent 会生成 PLC 计数器 + 超阈值报警。 -->
+              <div id="flow-retry-section" style="display:none;">
+                <label for="flow-max-retry">重试上限（次）</label>
+                <input type="number" id="flow-max-retry" min="0" step="1" placeholder="留空 = 不限次" />
+                <small>仅 <b>判断（Decision）</b> 节点用：填了次数，Agent 会生成计数逻辑，到点报警而不是无限重试。</small>
+              </div>
+
+              <label for="flow-timeout-ms">超时（毫秒）</label>
+              <input type="number" id="flow-timeout-ms" value="5000" min="100" step="100" />
+
+              <!-- v1.6：报警内容 —— 同一条报警的「参考信息」。
+                   ⚠️ 它**不代表这个节点一定要配 DO 输出点**：报警有时只是给下游 Agent
+                   写程序时的参考信息。要占输出点 → 信号角色选「报警指示（DO）」；
+                   只作参考 → 选「报警提示（无 DO）」。本字段本身不作为 IO 依据。
+                   露出规则：**所有非结构节点常驻**（标「可选」），结构节点（汇合/分支/结束）不显示。
+                   多个块填同一句话 = 同一条报警，Agent 按值合并。
+                   候选来源 = ① 所有填过内容的块；② 所有标了「报警提示」角色的块
+                   （没填内容时取节点名兜底）→ 保证「标了角色 = 这条报警已登记」。
+                   数据仍写在 flow.alarm_tag（字段名不变，兼容 v1.5 数据）。 -->
+              <div id="flow-alarm-section" style="display:none;">
+                <label for="flow-alarm-tag">报警内容 <span class="opt-tag">可选</span></label>
+                <div class="alarm-tag-row">
+                  <input type="text" id="flow-alarm-tag" list="flow-alarm-options"
+                         placeholder="如 取袋气缸下降到位检测出错" autocomplete="off" spellcheck="false" />
+                  <button type="button" id="flow-alarm-pick" title="从已经用过的报警内容里选">已用过的 ▾</button>
+                </div>
+                <datalist id="flow-alarm-options"></datalist>
+                <small>同一条报警在多个块触发时，这几处<b>填同一句话</b>（或点「已用过的 ▾」直接选）→ Agent 按内容合并，不会当成两条报警。留空 = 不标注。</small>
+                <small class="alarm-echo" id="flow-alarm-echo" style="display:none;"></small>
+              </div>
+
+              <!-- phase3-update2-018：删除两段常驻提示（「按住 + 手柄拖线」「当前节点还没有出线」）。
+                   连线统一走「+ 连接节点」按钮（点按钮 → 点目标块，状态栏逐步提示），
+                   画布上按住 '+' 拖拽也仍然可用，不再需要面板里常驻教学文案。 -->
+            </div>
+          </div>
+        </aside>
+      </div>
+      <footer class="status-bar" id="status-bar">就绪</footer>
+    </div>
+  </div>
+
+  <!-- BOM 物料清单面板（phase3-006）：打开时重新拉取 /api/nodes，只读预览 + CSV 导出 -->
+  <div id="bom-panel">
+    <div class="bom-dialog">
+      <div class="bom-header">
+        <span class="bom-title">BOM 物料清单</span>
+        <div class="bom-actions">
+          <button class="btn-bom-refresh" id="btn-bom-refresh" onclick="refreshBom()">刷新</button>
+          <button class="btn-bom-export" id="btn-bom-export" onclick="exportBomCsv()">导出CSV</button>
+          <button class="btn-bom-close" id="btn-bom-close" onclick="closeBom()">关闭</button>
+        </div>
+      </div>
+      <div class="bom-summary" id="bom-summary">正在加载…</div>
+      <div class="bom-table-wrap">
+        <table id="bom-table">
+          <thead>
+            <tr>
+              <th class="col-index">序号</th>
+              <th class="col-name">名称</th>
+              <th class="col-type">类型</th>
+              <th class="col-model">型号</th>
+              <th class="col-specs">规格</th>
+              <th class="col-count">数量</th>
+            </tr>
+          </thead>
+          <tbody id="bom-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- 器件库面板（phase3-update2-003）：一个物理器件登记一次，节点引用它 -->
+  <div id="device-panel">
+    <div class="device-dialog">
+      <div class="device-header">
+        <span class="device-title">器件库</span>
+        <div class="device-actions">
+          <button class="btn-device-add" id="btn-device-add" onclick="addDevice()">+ 新增器件</button>
+          <button class="btn-device-close" id="btn-device-close" onclick="closeDevicePanel()">关闭</button>
+        </div>
+      </div>
+      <div class="device-hint">
+        <b>现场器件</b>（气缸 / 传感器 / 温控表…）在这里登记一次，各步骤直接引用，不必反复抄参数 —— 同一个气缸出现在多步里，器件库里仍然只有一条。<br>
+        <b>系统设备</b>记录 HMI / PLC 这类真实存在、但不画进流程的设备。<br>
+        空气开关 / 接触器 / 变压器 / 转换开关 / 保险丝 / 继电器 / 端子属于隐藏配套件，由 Agent 按训练数据自动补，<b>不需要在这里录</b>。
+      </div>
+      <div class="device-list" id="device-list"></div>
+    </div>
+  </div>
+
+  <!-- 连线类型选择弹窗 -->
+  <div id="conn-type-popup">
+    <div class="conn-type-title">选择连线类型</div>
+    <button id="conn-type-success" class="conn-type-success">成功路径</button>
+    <button id="conn-type-fail" class="conn-type-fail">失败路径</button>
+  </div>
+
+  <!-- 轻量提示浮层（T014 重构）：错误 / 成功提示，几秒后自动消失，不打断录入 -->
+  <div id="toast-host" class="toast-host"></div>
+
+  <script src="/static/js/svg-render.js"></script>
+  <script src="/static/js/editor.js"></script>
+</body>
+</html>

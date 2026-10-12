@@ -1,0 +1,66 @@
+{
+  "task_id": "task-phase3-update2-006",
+  "title": "T007 修复：+ 手柄改为「按住拉线 → 拖到目标块 → 松手」真拖拽连线",
+  "status": "done",
+  "completed_at": "2026-10-07T12:52:00+08:00",
+  "executor": "WorkBuddy",
+  "authorization": "用户观看操作录屏视频后指示：「我希望的操作是按住可以拉出一个线拖拽到目标块上」，并回复「开工吧」",
+
+  "root_cause": {
+    "symptom": "用户实际点击 + 手柄后，弹窗「选择连线类型」出现但点击按钮无反应，弹窗不消失，状态栏卡在「请选择连线类型」，随后重新点手柄时状态又退回「连线模式」",
+    "diagnosis_method": "① 视频抽帧逐帧读状态栏文字；② 裁剪按钮区域逐帧看按下动作；③ Playwright 真实鼠标回放（含 headed 与 headless）复现",
+    "actual_cause": "弹窗在「松开鼠标之前」就弹出，且恰好盖在鼠标位置下方。用户的自然手势是「按住节点 → 顺势滑到按钮 → 松手」。浏览器仅在同一元素上按下并松开才派发 click；此手势下 mousedown 落在节点的 rect 上、mouseup 落在按钮上，click 被派发给共同祖先 BODY，#conn-type-success 的监听器完全没被触发。探针实证：mousedown target=rect<g<g#nodes-layer<svg#main-svg，mouseup target=BUTTON#conn-type-success<DIV#conn-type-popup<BODY，click target=BODY。",
+    "why_earlier_tests_passed": "此前自检均为「先松开鼠标、再点按钮」的两次独立点击，mousedown/mouseup 都落在按钮上，click 正常派发，因此该缺陷未被覆盖。"
+  },
+
+  "requirement_change": {
+    "before": "两步点击：点手柄进入连线模式 → 点目标节点 → 弹窗选类型",
+    "after": "单次拖拽：按住手柄拉出预览线 → 拖到目标块（高亮）→ 松手 → 弹窗选类型",
+    "kept": "属性面板「+ 连接节点」按钮保留为备选/速查入口，原两步路径仍可用"
+  },
+
+  "changes": [
+    {
+      "file": "templates/index.html",
+      "detail": "① SVG 新增 <g id=\"drag-layer\"></g>（置于connections-layer 与 nodes-layer 之间，保证预览线在节点之下）；② 流程控制区引导文案改为「按住节点右侧的 + 手柄，往目标块拖出一条线再松手即可连线」；③ 无出线提示同步改为按住拖拽口径"
+    },
+    {
+      "file": "static/js/editor.js",
+      "detail": "① 新增全局 dragConn = {sourceId, curX, curY, hoverTargetId}；② 新增 dragStartPoint / dragEndPoint / drawDragLine / clearDragLine / setDropHover / clearDropHover / beginDragConnection / updateDragHover / finishDragConnection / endDragConnection 共 10 个函数；③ mousedown 手柄分支由 enterConnectionMode 改为 beginDragConnection 并 stopPropagation；④ document mousemove 优先处理 dragConn（与节点拖动 dragState 互斥）；⑤ document mouseup 优先 finishDragConnection；⑥ Esc 分支最优先取消拖拽态；⑦ exitConnectionMode 增加 endDragConnection 兜底清理；⑧ render() 检测 dragConn 存在时重绘预览线并恢复高亮（防 render 打断拖拽）；⑨ applyZoom 纳入 drag-layer；⑩ showTypePopup 改为优先显示在鼠标上方、贴边自动翻转；⑪ createConnection 增加 overwrote 标记，重复路径提示「已覆盖原有…」；⑫ 新增 bindPopupDismiss：点弹窗外即关闭并退出连线模式；⑬ bindConnectPopup 的成功/失败按钮由 click 改绑 mousedown（接住原手势，同时兼容两次点击）"
+    },
+    {
+      "file": "static/js/svg-render.js",
+      "detail": "clearCanvas 图层列表纳入 drag-layer"
+    },
+    {
+      "file": "static/css/style.css",
+      "detail": "新增 .drag-conn-path（绿色虚线）、#drag-layer.drop-ok .drag-conn-path（实线加粗）、#nodes-layer .node.drop-hover .node-shape / .node-label（绿色高亮）、.connect-handle.dragging（按下反馈）"
+    }
+  ],
+
+  "bugs_found_and_fixed_during_selfcheck": [
+    {
+      "symptom": "自检 2 项失败：手柄 dragging 类与 drop-ok 类设置后立刻消失",
+      "root_cause": "drawDragLine() 内部先调用 clearDragLine()，而 clearDragLine() 一并移除了 drop-ok 与手柄 dragging 状态类 —— 刚设上的样式被自己擦掉",
+      "fix": "拆分职责：clearDragLine() 只清DOM 子节点；状态类的移除统一交给 endDragConnection()；setDropHover() 负责 drop-ok 的toggle"
+    },
+    {
+      "symptom": "自检 3 项失败（弹窗未弹出 / 覆盖未生效）",
+      "root_cause": "测试脚本自身缺陷：① 用例10 写成 mouse.down+up 未拖到目标就松手；② 用例11 的 before 基线取自被前置用例污染的场景，未先重置",
+      "fix": "修正脚本：补上拖拽到目标的动作；用例11 前置重置为干净 3 节点场景，并拆分为「首次建立」与「第二次覆盖」两步独立断言。属测试问题，生产代码无误。"
+    }
+  ],
+
+  "selfcheck": {
+    "method": "Playwright + 本机 Chrome，真实 mouse.down/move/up 逐点回放，覆盖按住拉线、空白拖拽、目标高亮、松手落点、原手势、Esc 取消、连自己、外部点击关闭、覆盖已有路径、缩放 150%、拖拽中 render、节点拖动回归、连线点选回归",
+    "result": "49 / 49 全部通过，页面无 JS 错误（仅 favicon 404，与本次改动无关）",
+    "persistence_verified": "独立专项脚本验证落库：outcomes 写入、flow.on_success/on_fail_next_step 双写一致、页面刷新后连线仍在（10 / 10 通过）",
+    "data_integrity": "自检前后 data/nodes.json、data/project.json、data/devices.json 的 MD5 完全一致，未污染用户数据；临时脚本与快照已清理"
+  },
+
+  "notes": [
+    "本轮顺带修掉了上一轮定位到的根因（弹窗按钮 click → mousedown），原手势与两次点击两种操作现在都能成。",
+    "docs/SCHEMA.md与 docs/PHASE4-INTEGRATION.md 尚未同步本轮的 drag-layer / 拖拽交互说明，也仍未同步上一轮的 T008 operator_action 通讯语义与 T009 entry 字段下线。",
+    "git 仍未提交（本项目 static/ 与 templates/ 目前均为 untracked）。"
+  ]
+}

@@ -1,7 +1,7 @@
 # 电气开发工作流 — 项目宪章
 
 > 建立于: 2026-09-16 | Owner: YFB
-> 版本: v0.3（修正 — 区分程序工具与LLM Agent，2026-10-05）
+> 版本: v0.5（Phase 3 编辑器收口完成，Schema v1.6，2026-10-12）
 > 方法论：vibe coding 系列 — "敲代码的小虾米" × 维特根斯坦对象分析法
 
 ---
@@ -66,7 +66,7 @@
 - BOM数量统计 — 已知型号的累加，不需要判断
 
 **必须交给Agent的场景**（有不确定性才用Agent）：
-- 元器件选型 — 需要根据流程参数判断型号是否匹配（气缸缸径行程、伺服轴数和定位精度、PLC点数余量）
+- 元器件选型 — 需要根据流程参数判断型号是否匹配（气缸型号与控制方式、伺服轴数和定位精度、PLC点数余量）
 - 电路画法选择 — 同一功能有多种画法，需要根据经验和上下文决定
 - PLC编码框架 — 从SFC到控制逻辑的翻译需要专业知识和灵活性
 - HMI页面设计 — 哪些信号放哪、怎么分组布局，没有固定规则
@@ -82,11 +82,19 @@
 3. ✅ JSON Schema 已定义（核心契约）
 4. ✅ Part数据库设计已完成
 
-### Phase 3（接下来）—— 流程图编辑器可用：
+### Phase 3（已完成）—— SFC编辑器原型可用：
 
-1. 用户能拖拽方块+拉线完成一台复杂设备（含分支、汇合、循环）的流程建模
-2. 每个方块内填写执行机构信息、检测元件信息、失败处理逻辑
-3. 系统持续维护并输出结构化JSON
+1. ✅ 用户能拖拽方块完成一台设备的流程建模，节点间标注成功/失败分支
+2. ✅ 每个节点可标注 `function` 字段（actuator_output / status_feedback / safety_input / alarm_output / alarm_notice / other），明确信号角色；选择 function 时旧器件数据自动清空
+3. ✅ 每个节点可录入执行机构信息（type/model/parameters）、检测元件信息（detection.type/part_model/signal_alias），支持自由扩展新元件类型；actuator_output 类型的节点同时允许配置配套状态反馈
+4. ✅ 系统持续维护并输出结构化JSON，数据结构让 Agent 能通过图拓扑推导 IO 需求和前置条件
+5. ✅ JSON 结构向后兼容 Schema v1.0（executors[]/detections[] 兼容镜像 + 旧文件静默忽略废弃字段）
+6. ✅ 侧面板交互：关联动作 → signal 角色 → 执行器（v1.4→v1.6），关联自动推导 type/control_mode/function
+7. ✅ decision 节点类型（菱形判断框）、flow.max_retry_count（重试计数）、merge 圆角矩形、branch 三角
+8. ✅ flow.alarm_tag 报警标识 + alarm_notice 角色 — 跨节点合并同一条报警
+9. ✅ related_action_id 扩展到 valve（cylinder + valve 双向共用 DO）
+10. ✅ 节点复制（Ctrl+D + 按钮）、连线模式修复、属性变更防抖落库
+11. ✅ 取袋机真实流程图 23 节点端到端验证通过（含决策循环、压力检测、报警合并）
 
 ### Phase 4 — Agent 1选型推理可用：
 
@@ -271,21 +279,24 @@
     {
       "node_id": 1,
       "name": "挡袋气缸下降到位",
-      "triggers": [],                  // 入线（无前驱则为空）
-      "executor": {
+      "type": "step",                 // step/merge/branch/end
+      "function": "actuator_output",   // actuator_output/status_feedback/safety_input/alarm_output/other
+      "executors": [{                  // 执行机构（数组，v1.1起）
         "type": "cylinder",
         "model": "CDQ2B32-20D",
         "control_mode": "单电控"
-      },
-      "detection": {
+      }],
+      "detections": [{                // 检测元件（数组，v1.1起）
         "type": "磁性开关",
         "signal_alias": "DS-B-下降",
-        "part_model": "SZY5-S1-A"
+        "part_model": "SZY5-S1-A",
+        "signal_type": "DI常开"
+      }],
+      "flow": {                       // 流程衔接（出线由成功/失败两条路径构成）
+        "on_success_next_step": 2,     // 成功后去哪步
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": null
       },
-      "outcomes": [                    // 出线（成功/失败分支）
-        { "condition": "检测成功", "target_node": 2 },
-        { "condition": "超时未到位", "action_type": "alarm_pause", "target_node": null }
-      ],
       "notes": ""
     }
   ],
