@@ -1,7 +1,7 @@
 # 电气流程工具 — JSON Schema 定义
 
 > 建立于: 2026-09-16
-> 版本: v0.3（修正 — 按程序/Agent职责重新组织，2026-10-05）
+> 版本: **v1.2**（删冗余字段 + operator_action 移除 + actuator_output 支持检测元件，2026-10-07）
 > 说明：这是整条工作流的**核心契约**。流程图编辑器输出这个结构，Agent 1-4从这里读取各自需要的字段子集并增强它。
 
 ---
@@ -11,6 +11,7 @@
 | 阶段 | 写入者 | 读者 | 说明 |
 |------|--------|------|------|
 | `project` | 编辑器(程序) | Agent 1-4 | 项目名称、PLC型号等 |
+| `devices` | 编辑器(程序) | Agent 1-4 | 器件库：一个物理器件登记一次，节点用 device_id 引用（v1.1 新增） |
 | `nodes` | 编辑器(程序) | Agent 1-4 | SFC节点，拖拽生成 |
 | `manual_additions` | 编辑器(程序) | Agent 1-4 | 手动补充的元件 |
 | `io_assignments` | **Agent 1** 写入 | Agent 2-4 + 程序 | 选型后填充 |
@@ -27,15 +28,16 @@
 
 ```json
 {
-  "schema_version": "1.0",
-  "project": { ... },
-  "nodes": [ ... ],
-  "manual_additions": [ ... ],
-  "io_assignments": [ ... ],       // Agent 1写入
-  "bom_summary": { ... },          // Agent 1写入
-  "drawing_instructions": [ ... ], // Agent 2写入
-  "plc_code_frame": { ... },       // Agent 3写入
-  "hmi_design": { ... }            // Agent 4写入
+  "schema_version": "1.4",           // 版本号（必填）
+  "project": { ... },                // 项目元信息
+  "devices": [ ... ],                // 器件库（v1.1 新增）
+  "nodes": [ ... ],                  // SFC 节点（拖拽编辑器的产出）
+  "manual_additions": [ ... ],       // 手动补充的不在流程中的元件
+  "io_assignments": [ ... ],         // Agent 1写入：IO分配表
+  "bom_summary": { ... },            // Agent 1写入：BOM汇总
+  "drawing_instructions": { ... },   // Agent 2写入：绘图指令
+  "plc_code_frame": { ... },         // Agent 3写入：PLC代码框架
+  "hmi_design": { ... }              // Agent 4写入：HMI设计
 }
 ```
 
@@ -45,7 +47,7 @@
 
 ```json
 {
-  "schema_version": "1.0",              // 版本号（必填）
+  "schema_version": "1.4",              // 版本号（必填）
   "project": {
     "name": "string",                   // 项目名称（必填）
     "equipment_name": "string",          // 设备名称（必填）
@@ -64,71 +66,262 @@
 
 ## 2. SFC节点（核心数据 — 编辑器产出，Agent消费）
 
-每个Node代表一个设备动作节点，包含执行器、检测、衔接三个维度：
+每个 Node 代表设备流程中的一个**物理动作步骤**。节点分两层含义：
+- **SFC 结构层**（`type`）：描述这个节点在流程图中的逻辑角色（步/汇合/分支/结束）
+- **电气实体层**（`executors[]` + `detections[]`）：描述实际用了什么元器件、它做什么事
+
+> **v1.1 变更**：一个节点可以有**多个并行动作**和**多个反馈回路**，所以 `executors[]` / `detections[]` 是数组。
+> 旧的单对象 `executor` / `detection` **保留为兼容镜像**（= 数组首元素），详见 §2.1。
 
 ```json
 "nodes": [
   {
     "node_id": 1,                       // 序号（从1开始递增，编辑器管理）
-    "name": "string",                   // 动作名称（如"挡袋气缸伸出到位"）
-    "type": "enum[step|merge|branch|end]", // 节点类型（step=普通步, merge=汇合, branch=分支, end=结束）
-    
-    "executor": {
-      "type": "enum[cylinder|servo|conveyor|valve|indicator|other]",
-      "model": "string",               // 型号（从Part库下拉选，编辑器可预填）
-      "parameters": {},                 // 参数（按类型不同而不同）
-      "control_mode": "enum[单电控|双电控]" // 仅cylinder适用
-    },
-    
-    "detection": {
-      "type": "string",                 // 检测方式（如"磁性开关"）
-      "part_model": "string",           // 检测元件型号（Agent1根据executor.type+model自动匹配）
-      "signal_alias": "string",         // 信号别名（如"DS-B-下降"）
-      "signal_type": "enum[DI常开|DI常闭|DI模拟量]" // 信号类型
-    },
-    
+    "name": "string",                   // 动作名称（如"取袋气缸下降到位"）
+    "type": "enum[step|merge|branch|end|decision]", // SFC节点类型，decision=条件判断+计数器（v1.4新增）
+
+    /* ── 信号角色 ── */
+    "function": "enum[actuator_output|status_feedback|safety_input|operator_action|alarm_output|alarm_notice|other]",
+    // actuator_output  = 执行动作产生 DO（气缸伸缩、吸盘真空、伺服启动等）
+    // status_feedback   = 状态信号提供 DI（到位检测、温度到达、气压到达等）
+    // safety_input      = 安全保护输入 DI（门窗检测、急停、过载等）
+    // operator_action   = 人工操作，走 HMI 通讯，**不占物理 IO**
+    // alarm_output      = 报警指示输出 DO（要接蜂鸣器 / 指示灯 → 占 1 个输出点）
+    // alarm_notice      = 报警提示，**不占物理 IO**（v1.6）—— 只是「这里有一条报警」的参考信息
+    // other             = 以上都不是，自由文本扩展
+
+    /* ── 执行机构 ── */
+    "executors": [
+      {
+        "device_id": "string",          // 引用 devices[]；为空=内联器件
+        "type": "string",               // 开放扩展
+        "model": "string",
+        "parameters": {},
+        "control_mode": "string"
+      }
+    ],
+
+    /* ── 检测元件 ── */
+    "detections": [
+      {
+        "device_id": "string",
+        "type": "string",
+        "part_model": "string",
+        "signal_alias": "string",
+        "signal_type": "string"
+      }
+    ],
+
+    /* ── 兼容镜像（deprecated，v2.0 移除）── */
+    "executor":  { /* = executors[0] */ },
+    "detection": { /* = detections[0] */ },
+
+    /* ── 流程衔接 ── 成功/失败分支逻辑 ── */
     "flow": {
-      "entry_condition": "string",      // 进入条件（连线上标注的条件信号）
       "on_success_next_step": "number|null",  // 成功→下一步step_id
       "on_fail_action": "enum[alarm_stop|alarm_pause|retry|ignore|rollback]",
-      "on_fail_next_step": "number|null",     // 失败处理后的下一步（null表示跳转END或报警等待人工）
-      "timeout_ms": "integer"           // 超时时间(ms)，默认5000
+      "on_fail_next_step": "number|null",     // 失败处理后的下一步
+      "timeout_ms": "integer",               // 超时时间(ms)，默认5000
+      "related_action_id": "number|null",    // 关联反向动作节点ID（同一 DO 的双向动作；cylinder/valve 用；编辑器自动填充，Agent用于IO推断）
+      "max_retry_count": "integer|null",     // 重试计数器上限（仅 decision 类型用，超次数报警）
+      "alarm_tag": "string"                  // 报警内容（v1.5 引入 / v1.6 扩展语义）：内容相同 = 同一条报警，Agent 据此合并；
+                                             // 只是参考信息，不要求配 DO 输出点（见 §2.5）。字段名保持 alarm_tag 以兼容旧数据
     },
-    
-    "notes": "string"                   // 备注
+
+    "notes": "string",                   // 备注
+
+    /* ── 画布坐标（v1.4 新增，编辑器专用）── */
+    "canvas": {                          // ⛔ 节点方块在画布上摆的位置，Agent 必须忽略
+      "x": "integer|null",               // 为 null = 从未定位过，编辑器按网格自动排布
+      "y": "integer|null"
+    }
   }
 ]
 ```
 
-### executor.parameters 按类型的字段
+> `executors[].parameters` 是**开放扩展容器**：只放电气侧需要的信息，气缸留空 `{}` ——
+> 缸径 / 行程等机械尺寸不记录，Agent 按 `model` 自行推断（见 `PHASE4-INTEGRATION.md` §五）。
 
-| type | 必含参数 |
-|------|---------|
-| `cylinder` | `stroke_mm`（行程）, `bore_mm`（缸径） |
-| `servo` | `distance_mm`（位移距离）, `speed_mms`（速度mm/s）, `accuracy_mm`（定位精度） |
-| `conveyor` | `speed_mms`（速度）, `width_mm`（带宽） |
-| `valve` | `port_count`（阀岛位数）, `voltage`（线圈电压） |
-| `indicator` | `color`, `voltage` |
-| `emergency_stop` | `contacts`, `wiring`（常闭） |
-| `other` | 自由扩展 |
+> ⛔ **`canvas` 与电气无关，下游 Agent 必须忽略**：它只是「画布上摆哪儿」，
+> 不计入 IO / BOM 统计，也不得作为任何推导依据（如"y 小 = 靠前"这类猜测）。
+> 之所以放进工程文件而不是浏览器缓存，是因为布局要跟着工程走（导出 / 导入 / 换电脑）。
+> 下游读节点时遇到该键直接跳过即可。
+
+### 2.1 数组化与兼容镜像规则（v1.1）
+
+下游 Agent 必须按下面的规则读取，才能同时正确处理 v1.0 与 v1.1 的数据：
+
+| 规则 | 内容 |
+|------|------|
+| **权威字段** | `executors[]` / `detections[]`。新代码只读它们。 |
+| **镜像字段** | `executor` / `detection` = 数组首元素的副本。**由后端自动维护**，客户端不写。 |
+| **写入契约** | 客户端 PUT 时**只传数组**。若只传旧的单对象而不传数组，后端理解为「用这一个替换整个列表」。 |
+| **旧数据提升** | 磁盘上只有 `executor` 对象的旧节点，**读接口**现场补成 `executors: [<那一个>]`，**不回写磁盘**。 |
+| **旧下游兼容** | 只认 v1.0 的解析器读 `executor.type` / `detection.signal_type` 仍有值 —— 因为镜像始终等于首元素。 |
+
+### 2.2 IO 统计口径（Agent 1 必读）
+
+**按 `executors[]` / `detections[]` 的每个元素计数，不是按节点计数。**
+
+一个节点挂 2 个动作 = 2 个 DO；挂 2 条反馈 = 2 个 DI。v1.0 时代「每节点计 1 个 DO」的规则作废。
+
+**前置条件推导**：节点的 prerequisite（谁触发了这一步）**从图拓扑中推导**——遍历所有节点，找到 `on_success_next_step == 当前节点ID` 的上游节点。上游节点的 `detections[].signal_alias` 就是触发条件，不需要额外标注字段。
+
+`function` 对应的 DO/DI 方向见上表及 `PHASE4-INTEGRATION.md`。
+
+### 2.3 隐藏配套件不由编辑器录入
+
+空气开关 / 接触器 / 变压器 / 转换开关 / 保险丝 / 继电器 / 端子 这类**隐藏配套件**不出现在 `nodes` 与 `devices` 里，
+由 Agent 按训练数据自动补齐（见 `PHASE4-INTEGRATION.md` §4.1）。
 
 ### flow 衔接规则
 
-- `entry_condition` = 连线上标注的前置触发条件
 - 多条入线到同一节点 = AND关系（所有前置完成才进入此步）
 - `on_fail_action` = `alarm_stop` 会跳转到虚拟的 END 节点
-- 最后一个Step的 `on_success_next_step` 指向 null（隐含END）
+- 最后一个 Step 的 `on_success_next_step` 指向 null（隐含 END）
+- **双向执行机构**：同一个气缸 / 阀的正向与复位动作分两步录入。编辑器侧面板选择关联后自动填充 `flow.related_action_id` → Agent 使用分组连通算法（connected components）判定同一组节点共享 1 个 DO。⚠️ 不是两两配对，同一个气缸的多次动作（如 N5/N10/N18 三个方向）算 1 DO。
+  - 适用范围（v1.5）：`executors[0].type` ∈ `cylinder`（气缸伸出 ↔ 缩回）、`valve`（吸盘吸住 ↔ 复位破真空）。这两类的共同点是**一个 DO 管两个方向**，复位只是把 DO 断开、不额外占输出点
+  - 其它类型（servo / conveyor / indicator…）正反是两次独立输出，**不属于**此列
+- **同一条报警（v1.5）**：`flow.alarm_tag` 相同的多个节点 = 同一条报警 → Agent 按值合并处理（合并统计与报警文字，触发条件 OR 连起来）。⚠️ 它只是**参考标签**，不代表该节点要占一个 DO 输出点（见 §2.5）
+
+> ⚠️ **v1.2 变更**：`entry_condition` 和 `entry_devices[]` 已从 schema 中移除。前置条件完全从连线拓扑推导。
+
+### 2.4 decision 类型 — 条件判断 + 重试计数（v1.4 新增）
+
+`decision` 节点是一个真正的**菱形判断框**，用于需要"满足→继续 / 不满足→重试"的场景。与 `merge`（圆角矩形）不同：
+
+| | merge | decision |
+|---|------|---------|
+| **作用** | 多路汇入 = AND 等待 | 单路输入，条件判断后分叉 |
+| **出线** | 最多一条 success | success + fail 两条 |
+| **计数器** | ❌ | ✅ `max_retry_count` |
+
+```json
+{
+  "node_id": 12,
+  "name": "判断取袋重试次数",
+  "type": "decision",
+  "function": "status_feedback",
+  "detections": [{ /* 气压表检测 */ }],
+  "flow": {
+    "on_success_next_step": 13,        // 重试 < 3 → 正常流程
+    "on_fail_action": "retry",          // 重试分支
+    "on_fail_next_step": 5,             // ← 可指回前面任意节点（形成循环）
+    "max_retry_count": 3                // ← ≥ 3 次报警
+  }
+}
+```
+
+- `max_retry_count > 0` 时 Agent 生成计数器逻辑（PLC 计数器指令 + 超阈值报警跳转）
+- `on_fail_next_step` 可以指向编号更小的节点（实现循环）
+- 画布上 "+" 手柄允许拉出两条线：success（绿）/ fail（红）
+
+### 2.5 报警内容 `flow.alarm_tag`（v1.5 引入 / v1.6 语义扩展）
+
+**解决的问题**：同一条报警常由多个节点触发（取袋失败、放袋失败都归同一条）。
+光靠 `node_id` 和相似的名字，Agent 无法判断这是「同一条报警」还是「两条独立报警」，
+只能按节点数各做一套 —— 而它们其实是同一回事。
+
+**做法**：这几个节点都填**同一句话**，Agent 按值分组即可合并。
+字段名沿用 `alarm_tag`（不改名，兼容 v1.5 数据），但自 v1.6 起它承载的是**报警内容**：
+中文句子（如「取袋气缸下降到位检测出错」）与英文标识（如 `ALM_BAG_PICK`）都合法。
+
+```json
+/* 节点 9 */
+"flow": { "on_fail_action": "alarm_stop", "alarm_tag": "取袋气缸下降到位检测出错" }
+/* 节点 21（节点 9 的副本；手填或复制得到都算） */
+"flow": { "on_fail_action": "alarm_stop", "alarm_tag": "取袋气缸下降到位检测出错" }
+```
+→ Agent 判定为**同一条报警**：合并统计与报警文字，各触发条件用 OR 连起来。
+
+> ⚠️ **它只是一条参考信息，不代表该节点一定要配 DO 输出点。**
+> 是否分配报警输出，由节点的**实际信号角色**决定：
+> - 信号角色 = `alarm_output`（报警指示 DO）→ **占 1 个物理输出点**（接灯 / 蜂鸣器）
+> - 信号角色 = `alarm_notice`（报警提示，v1.6 新增）→ **不占点**，纯参考信息
+>
+> `alarm_tag` 本身**不作为**「这里必须有一个 DO」的依据。
+
+| 规则 | 内容 |
+|------|------|
+| **取值为空** | `""` = 未指定，各节点按独立报警处理 |
+| **等值即同源** | 只做字符串精确比较（大小写敏感），不做模糊匹配 —— 名字像不像**不作为依据** |
+| **不跨工程** | 内容只在同一工程内有效，不需要全局唯一；中英文均可，英文建议大写 + 下划线 |
+| **与器件无关** | 它描述的是「报警事件」本身，不是某个器件。报警指示灯这类**物理器件**仍按 §3 器件库登记一次、多节点用同一个 `device_id` 引用 |
+| **与 DO 无关** | 填了内容**不等于**这个节点要占一个输出点（见上方 ⚠️）；要占点就把角色选成 `alarm_output` |
+
+**编辑器侧行为（v1.6）**：
+
+1. **露出**：所有**非结构节点**（step / decision）常驻一行「报警内容（可选）」；
+   结构节点（merge / branch / end）不显示。填完后下方提示「还有 #x 也是同一条报警」。
+   > 旧规则曾是「信号角色 = 报警指示(DO) 或已填过值才显示」，已废弃 ——
+   > 实测它对真实数据失效：报警块的信号角色多半是 `other`、内容又是空的，框被藏住就填不进去。
+2. **候选来源**（下拉「已用过的 ▾」）= 下面两类之和：
+   - 所有**填过内容**的节点（取它的内容值）
+   - 所有**信号角色 = `alarm_notice`** 的节点（未填内容时取**节点名**兜底）
+   → 保证「标上角色」这一步就等于**把这条报警登记进候选池**，后一个同报警的块打开下拉就有东西可选。
+   （v1.5 的候选只有第一类，导致首个报警块不填内容时，后面的块永远选不到东西。）
+3. **自动预填**：把信号角色切成 `alarm_notice` 且内容为空时，编辑器用**节点名**预填这一行
+   （只预填、不覆盖已有内容，用户可随时改）→ 由同一块复制出的副本天然同名，自动就是同一条报警。
+4. **互指提示**：填完后框下提示「还有 #x 也是同一条报警」，方便核对有没有漏填或写错。
+
+> 两条路互不替代：`device_id` 相同解决「同一个器件」，`alarm_tag` 相同解决「同一条报警」。
+> 报警文字这类**逻辑**信息 `device_id` 表达不了，必须靠 `alarm_tag`。
 
 ---
 
-## 3. 手动补充元件
+## 3. 器件库（v1.1 新增 — 编辑器产出，Agent 1-4 消费）
+
+**解决的问题**：同一颗气缸出现在 5 个步骤里，v1.0 时代要在 5 个节点的 `executor` 里各抄一遍参数 ——
+抄漏一处就前后不一致，而且「用了几个气缸」这件事没有权威答案。
+
+**做法**：一个物理器件在 `devices[]` 里登记**一次**，节点用 `device_id` 引用它。
+
+```json
+"devices": [
+  {
+    "device_id": "DV-1",                // 后端分配，形如 "DV-<n>"，**一经分配不可修改**
+    "category": "enum[field|system]",   // field=现场器件 | system=系统级设备（HMI/PLC）
+    "name": "取袋气缸",
+    "type": "string",
+    "model": "string",
+    "quantity": "integer",              // 数量，至少 1
+    "parameters": {},
+    "control_mode": "string",
+    "signal_alias": "string",
+    "signal_type": "string",
+    "notes": "string"
+  }
+]
+```
+
+### 3.1 两个分类的含义
+
+| category | 含义 | 例子 | 是否出现在流程节点里 |
+|----------|------|------|----------------------|
+| `field` | 现场器件 —— 参与动作或反馈 | 气缸、伺服、磁性开关、温控表、气压表 | 是，节点引用 |
+| `system` | 系统级设备 —— 不属于某个步骤 | HMI 触摸屏、PLC 本体 | 否，只进 BOM |
+
+### 3.2 数量口径（重要）
+
+**`quantity` 是物理数量，不是被引用的次数。**
+
+「取袋气缸」被下降 / 上升两步引用 → 仍 **1 条、quantity = 1** → BOM 算 **1 件**。
+
+### 3.3 节点引用与镜像快照
+
+- 节点存一份镜像快照（type/model/parameters），好处：节点自足，旧解析器不依赖 `devices[]`。
+- **权威值在 `devices[]`**。器件被删时，节点 `device_id` 置空、镜像值保留。
+
+---
+
+## 4. 手动补充元件
 
 ```json
 "manual_additions": [
   {
     "name": "运行指示灯",
     "type": "enum[indicator|emergency_stop|button|speaker|other]",
-    "wiring": "string",                 // 接线方式（如"DO" / "DI常闭"）
+    "wiring": "string",
     "notes": "string"
   }
 ]
@@ -136,50 +329,55 @@
 
 ---
 
-## 4. IO分配表（Agent 1产出）
+## 5. IO分配表（Agent 1产出）
 
 ```json
 "io_assignments": [
   {
-    "signal_name": "string",            // 信号名（来自节点的signal_alias）
-    "source_node_id": "number",         // 来源节点ID
-    "direction": "enum[DI|DO|AI|AO]",   // 输入/输出
-    "address": "string",                // PLC地址（如"X0.0" / "Y0.0"）
-    "component_type": "string",         // 元件类型（sensor/actuator/etc）
-    "notes": "string"                   // 备注
+    "signal_name": "string",
+    "source_node_id": "number",
+    "direction": "enum[DI|DO|AI|AO]",
+    "address": "string",
+    "component_type": "string",
+    "notes": "string"
   }
 ]
 ```
 
-### Agent 1的IO分配规则注入System Prompt
+### Agent 1的IO分配规则
 
 ```
 - DI信号按step顺序从X0.0开始分配
 - DO信号从Y0.0开始分配
-- 每个品牌PLC有各自的地址范围限制（三菱FX/Q系列、西门子S7-1200、欧姆龙NJ/NX）
+- 每个品牌PLC有各自的地址范围限制
 - 模拟量需要单独通道，不在常规DI/DO范围内
 - 保留15%余量（见project.plc_io_reservation_di/DO）
 ```
 
 ---
 
-## 5. BOM汇总（Agent 1产出）
+## 6. BOM汇总（Agent 1产出）
+
+### 6.1 输入来源
+
+Agent 1 汇总 BOM 时有**两个来源**：
+
+| 来源 | 取什么 | 件数怎么算 |
+|------|--------|-----------|
+| `devices[]` | `category=field` 的器件 | **`quantity` 直接求和** |
+| `nodes[].executors[]` / `detections[]` | `device_id` 为空但字段有内容的条目 | 每个元素算 **1 件** |
+
+**隐藏配套件**由 Agent 1 按训练数据自动补。
 
 ```json
 "bom_summary": {
   "generated_at": "ISO8601",
-  "total_part_count": "integer",        // 元件总数
+  "total_part_count": "integer",
   "components": {
-    "cylinders": [
-      { "model": "CDQ2B32-20D", "quantity": 2, "source_nodes": [1, 5], "brand": "SMC" }
-    ],
-    "sensors": [
-      { "model": "SZY5-S1-A", "quantity": 4, "source_nodes": [1, 2, 3, 5], "note": "自动关联的磁性开关" }
-    ],
+    "cylinders": [{ "model": "CDQ2B32-20D", "quantity": 2, "source_nodes": [1, 5], "brand": "SMC" }],
+    "sensors": [{ "model": "SZY5-S1-A", "quantity": 4, "source_nodes": [1, 2, 3, 5] }],
     "servos": [],
-    "valves": [
-      { "model": " XS4", "quantity": 1, "source_nodes": [1] }
-    ],
+    "valves": [{ "model": "XS4", "quantity": 1, "source_nodes": [1] }],
     "indicators": [],
     "emergency_stops": []
   }
@@ -188,123 +386,56 @@
 
 ---
 
-## 6. 绘图指令（Agent 2产出 → 程序DXF渲染器消费）
+## 7. 绘图指令（Agent 2产出 → 程序DXF渲染器消费）
 
 ```json
 "drawing_instructions": {
   "format": "enum[A4|A3|A2|custom]",
-  "title_block": {
-    "drawing_name": "string",
-    "project_name": "string",
-    "scale": "string",
-    "author": "string",
-    "date": "ISO8601"
-  },
-  "layers": [                          // DXF图层定义
-    { "name": "STRONG_LINE", "color": 7, "line_type": "CONTINUOUS" },
-    { "name": "TEXT", "color": 0, "line_type": "CONTINUOUS" }
-  ],
-  "elements": [                         // 绘图元素列表
-    {
-      "type": "symbol",                // element类型：symbol/line/text/review/arrows
-      "id": "symbol_001",
-      "component_type": "relay_coil",  // 电气符号类型
-      "position": { "x": 100, "y": 200 },
-      "rotation": 0,
-      "label": "KA1",
-      "attributes": {}
-    },
-    {
-      "type": "line",
-      "start": { "x": 100, "y": 210 },
-      "end": { "x": 100, "y": 250 },
-      "layer": "strong_line",
-      "wire_number": "L1"
-    }
+  "title_block": { "drawing_name": "string", "project_name": "string", "scale": "string", "author": "string", "date": "ISO8601" },
+  "layers": [{ "name": "STRONG_LINE", "color": 7, "line_type": "CONTINUOUS" }],
+  "elements": [
+    { "type": "symbol", "id": "symbol_001", "position": { "x": 100, "y": 200 }, "label": "KA1" },
+    { "type": "line", "start": { "x": 100, "y": 210 }, "end": { "x": 100, "y": 250 } }
   ]
 }
 ```
 
-### Agent 2的画图规则注入System Prompt
+### Agent 2画图规则
 
 ```
 - 遵循GB/T 4728电气简图用图形符号标准
 - 继电器/接触器线圈用矩形框+KA/KM标识
 - 触点在同一页面内用同行号标注
 - 电源线用粗线，控制线用细线
-- 按照企业历史图纸风格绘制（few-shot示例在Knowledge Base中）
 ```
 
 ---
 
-## 7. PLC代码框架（Agent 3产出 → 程序文件生成器消费）
+## 8. PLC代码框架（Agent 3产出 → 程序文件生成器消费）
 
 ```json
 "plc_code_frame": {
   "plc_family": "三菱/Mitsubishi FX Series",
-  "language": "enum[Ladder|ST|SFC|LD]", // 编程语言
+  "language": "enum[Ladder|ST|SFC|LD]",
   "structure": {
-    "variables": [                     // 变量声明块
-      { "name": "START_BTN", "type": "DI", "address": "X0.0" },
-      { "name": "STOP_BTN", "type": "DI", "address": "X0.1" },
-      { "name": "CYL_A_EXT", "type": "DO", "address": "Y0.0" },
-      { "name": "CYL_A_EXT_SENSOR", "type": "DI", "address": "X1.0" }
-    ],
-    "states": [                        // 状态机定义
-      {
-        "state_id": 0,
-        "name": "INIT",
-        "action": "等待启动信号",
-        "transitions": [
-          { "condition": "START pressed", "next_state": 1, "action": "none" }
-        ]
-      },
-      {
-        "state_id": 1,
-        "name": "STEP1_EXTEND",
-        "action": "CYL_A_EXT = ON",
-        "transitions": [
-          { "condition": "CYL_A_EXT_SENSOR ON", "next_state": 2, "action": "CYL_A_EXT = OFF" },
-          { "condition": "TIMEOUT", "next_state": 99, "action": "ALARM_STOP" }
-        ]
-      }
-    ],
-    "error_handling": [                // 全局异常处理
-      { "trigger": "ANY_STATE_TIMEOUT", "response": "ALARM_STOP + HOLD_POSITION" },
-      { "trigger": "EMERGENCY_STOP", "response": "ALL_OUTPUTS_OFF + ALARM_LATCH" }
-    ]
+    "variables": [{"name": "START_BTN", "type": "DI", "address": "X0.0"}],
+    "states": [{"state_id": 0, "name": "INIT", "action": "等待启动信号", "transitions": []}],
+    "error_handling": [{"trigger": "ANY_STATE_TIMEOUT", "response": "ALARM_STOP"}]
   }
 }
 ```
 
 ---
 
-## 8. HMI设计（Agent 4产出 → 程序HMI导出器消费）
+## 9. HMI设计（Agent 4产出 → 程序HMI导出器消费）
 
 ```json
 "hmi_design": {
-  "pages": [
-    {
-      "page_id": 1,
-      "name": "主画面",
-      "layout": "grid",
-      "widgets": [
-        {
-          "widget_type": "status_display",
-          "label": "挡袋气缸状态",
-          "bound_signal": "DS-B-下降",
-          "address": "X1.0",
-          "position": { "x": 50, "y": 30, "w": 200, "h": 60 }
-        },
-        {
-          "widget_type": "start_stop_button",
-          "label": "启动",
-          "bound_signal": "启动按钮",
-          "position": { "x": 50, "y": 120, "w": 120, "h": 60 }
-        }
-      ]
-    }
-  ]
+  "pages": [{
+    "page_id": 1,
+    "name": "主画面",
+    "widgets": [{"widget_type": "status_display", "label": "挡袋气缸状态", "position": {}}]
+  }]
 }
 ```
 
@@ -316,13 +447,63 @@
 - DXF: `{项目名称}_{设备名称}_电气图.dxf`
 - PLC代码: `{项目名称}_{设备名称}_程序.st`
 - HMI: `{项目名称}_{设备名称}_hmi_config.json`
-- 文件名中不包含特殊字符（中文、空格允许）
 
 ---
 
 ## Schema版本管理
 
-- 首次发布标记为 v1.0
-- 后续修改需维护向后兼容性（新增字段不能影响旧版下游解析）
+- 新增字段须向后兼容：旧版解析新版时缺失字段用默认值
+- 删除字段：旧数据中遗留字段静默忽略，不影响读取
 - schema变更需更新本文件并写入git commit message
-- 兼容检查规则：旧版JSON解析新版时，缺失的字段使用默认值；新版JSON解析旧版时，缺失的可选字段置空
+
+### 变更记录
+
+| 版本 | 日期 | 变更 |
+|------|------|------|
+| v1.0 | 2026-09-16 | 首次发布：project / nodes(单 executor+detection) / manual_additions + Agent 1-4 产出字段 |
+| v0.3 | 2026-10-05 | 按「程序/Agent 职责」重新组织文档结构，未改数据结构 |
+| **v1.1** | **2026-10-06** | ① `executor`/`detection` → **`executors[]`/`detections[]`（数组）** + 兼容镜像<br>② 新增 **`devices[]` 器件库**<br>③ `flow` 新增 `entry_devices[]`<br>④ IO 统计改为「按数组元素计数」<br>⑤ BOM 来源明确为「器件库 + 节点内联」 |
+| **v1.2** | **2026-10-07** | ① **删除 `flow.entry_condition`** — 前置条件从连线拓扑推导<br>② **删除 `flow.entry_devices[]`** — 同上<br>③ 保留 `outcomes[]`（画布读取依赖它，后续再迁移）<br>④ **恢复 `operator_action` function 选项** — HMI软触发，语义改为"通讯使能 · 不占物理IO"<br>⑤ **`actuator_output` 允许配 detection** — `{exec:true, detect:true}` |
+| **v1.3** | **2026-10-08** | 新增 `flow.related_action_id` — 双向执行机构（如气缸伸出/缩回）用此字段关联同一器件的正反动作，Agent 据此判定只消耗 1 个 DO |
+| **v1.4** | **2026-10-12** | ① 新增 **`decision` node type** — 条件判断 + 重试计数菱形框<br>② `flow` 新增 **`max_retry_count`** — 重试上限，超次数报警<br>③ `merge` 从菱形改为圆角矩形，菱形空间留给 decision<br>④ `flow.on_fail_next_step` 可指回前面节点（循环）；decision "+" 手柄支持两条出线（success 绿 / fail 红） |
+| **v1.5** | **2026-10-12** | ① 新增 **`flow.alarm_tag` 报警标识** — 多个节点填同一个值 = 同一条报警，Agent 按值合并；⚠️ 2026-10-12 补充：它只是**参考标签**，不代表该节点要配 DO 输出点，是否输出由信号角色 + 器件库决定（见 §2.5）<br>② `related_action_id` 适用范围从 `cylinder` 扩展至 **`valve`** — 吸盘吸住 ↔ 复位破真空由同一只电磁阀控制，共用一个 DO（`RELATED_ACTION_TYPES`）<br>③ 编辑器新增「复制此块」（侧面板按钮 / `Ctrl+D`）：出线不带、`related_action_id` 清空<br>④ 编辑器修正：**名称 / 类型 / 备注 改为自动落库**（原先只有属性面板的「保存」按钮才写盘，改名后刷新会丢）；报警标识区改为**所有非结构节点常驻**（标「可选」）+ 「已用过的 ▾」下拉候选 + 互指提示 |
+| **v1.6** | **2026-10-12** | ① 新增信号角色 **`alarm_notice`「报警提示（无 DO）」** — 报警但不占物理输出点，纯参考信息（与 `alarm_output` 只差 IO：一个占点、一个不占）<br>② `flow.alarm_tag` **语义扩展为「报警内容」**（字段名不变，兼容 v1.5）—— 中文句子或英文标识都合法，等值即同一条报警<br>③ 报警候选池扩容：**标了 `alarm_notice` 角色的块自动登记**（未填内容时取节点名兜底），解决「首个报警块不填 → 后面的块下拉永远为空」<br>④ 切到 `alarm_notice` 且内容为空时**自动预填节点名**（可改）→ 由同一块复制出的同名副本自动就是同一条报警 |
+
+### v1.5 → v1.6 迁移规则（下游 Agent 对照）
+
+1. **新增信号角色 `alarm_notice`（报警提示）**：与 `alarm_output` 的**唯一区别是 IO**。
+   - `alarm_output` → 占 **1 个 DO**（要接指示灯 / 蜂鸣器）
+   - `alarm_notice` → **不占任何物理 IO**，只是「这里有一条报警」的参考信息
+   Agent 统计 IO 时**必须跳过** `alarm_notice`（处理方式同 `operator_action`）。
+2. **`flow.alarm_tag` 语义扩展为「报警内容」**：字段名与位置不变，v1.5 的中文/英文值**继续有效**，
+   仍然只做精确字符串等值比较，非空且相同的多个节点 = 同一条报警。
+   ⚠️ 与 v1.5 一致：它**不作为 IO 依据**；要占输出点，靠信号角色 `alarm_output`。
+3. **旧数据无需迁移**：没有 `alarm_notice` 角色、`alarm_tag` 为空的数据，行为与 v1.5 完全一致。
+
+### v1.4 → v1.5 迁移规则（下游 Agent 对照）
+
+1. **`flow.alarm_tag`**：新增字段，`""` = 未指定。按值分组：`alarm_tag` 非空且相同的多个节点
+   → **同一条报警**，合并统计与报警文字，各触发条件用 OR 合并。
+   只做精确字符串比较（大小写敏感）；留空的节点各自独立处理。旧数据无此键 → 视为 `""`，行为与 v1.4 完全一致。
+   ⚠️ 别把它当 IO 依据：标了标识**不代表**该节点要占一个 DO 输出点，是否输出由信号角色 + 器件库决定。
+2. **`related_action_id` 放宽到 `valve`**：判定规则不变（两个 `actuator_output` 节点互相关联 → 共用 1 个 DO），
+   只是现在 `executors[0].type` 是 `valve`（吸盘 / 电磁阀）时也适用。
+   遇到 `valve` 节点有 `related_action_id`，按「同一个 DO + 正反两个方向」处理。
+3. **其余字段与 v1.4 完全一致**，Agent 侧推导逻辑无需其它改动。
+
+### v1.3 → v1.4 迁移规则（下游 Agent 对照）
+
+1. **新增 `decision` 类型**：`type === 'decision'` 的节点是条件判断框，有一条入线、两条出线。Agent 用它做分支推断和重试计数分析。
+2. **`max_retry_count`**：仅在 decision 节点的 flow 中出现。大于 0 时 Agent 应生成计数器逻辑（PLC 计数器指令 + 超阈值报警跳转）。
+3. **其余字段与 v1.3 完全一致，Agent 侧推导逻辑无需任何改动**。
+
+### v1.2 → v1.3 迁移规则（下游 Agent 对照）
+
+1. **前置条件**：不再读 `flow.entry_condition` 或 `flow.entry_devices[]`。做 **inverted adjacency list**（反向邻接表），对每个节点找出所有 `on_success_next_step == 其ID` 的上游节点即可。
+2. **operator_action**：已从 v1.2 的移除恢复为有效值。语义为"HMI软触发 · 不占物理IO"，Agent 遇到此类函数值的节点跳过 IO 计数。
+3. **actuator_output 含 detection**：对 `function="actuator_output"` 的节点，除 `executors[]` 外还要检查 `detections[]` 是否有配套的状态反馈。
+4. **双向执行机构**：`flow.related_action_id` 指向同一器件的正向动作节点。**由编辑器侧面板自动填充，下游只读**。Agent 判定规则——找出所有能连通到同一组的 cylinder/valve 节点（分组连通算法），每组消耗 1 个 DO。⚠️ 不是两两配对，多个节点（如 N5/N10/N18）可能属于同一个气缸的不同动作方向，应合并计为 1 DO。
+
+### 兼容镜像退役计划
+
+`executor` / `detection` 镜像字段计划在 **v2.0 移除**。在 v1.x 期间由后端自动维护，客户端不要读、不要写。

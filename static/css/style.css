@@ -1,0 +1,1402 @@
+/* 电气流程工具 —— 深色主题样式（phase3-003）
+   三栏 Flexbox 布局：工具面板 / SVG 画布 / 属性面板 */
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #1e1e1e;
+  color: #e6e6e6;
+  font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", Arial, sans-serif;
+  font-size: 14px;
+}
+
+/* ---------------- 整体骨架 ---------------- */
+
+.container {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.header {
+  height: 48px;
+  flex: 0 0 48px;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  background: #252526;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  border-bottom: 1px solid #3a3a3a;
+}
+
+.workspace {
+  flex: 1 1 auto;
+  display: flex;
+  min-height: 0; /* 让中间画布可以正确滚动 */
+}
+
+/* ---------------- 左侧工具面板 ---------------- */
+
+.toolbar {
+  flex: 0 0 180px;
+  width: 180px;
+  background: #1e1e1e;
+  color: #ffffff;
+  padding: 12px;
+  overflow-y: auto;
+  border-right: 1px solid #3a3a3a;
+}
+
+.toolbar h3 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #9d9d9d;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.tool-item {
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+  background: #2a2a2a;
+  color: #e6e6e6;
+  cursor: grab;
+  user-select: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.tool-item:hover {
+  background: #37373d;
+  border-color: #007aff;
+  color: #ffffff;
+}
+
+.tool-item:active {
+  cursor: grabbing;
+}
+
+/* ---------------- 中间画布 ---------------- */
+
+.canvas-container {
+  flex: 1 1 auto;
+  background: #2d2d2d;
+  overflow: auto;
+  position: relative;
+  min-width: 0;
+}
+
+#main-svg {
+  display: block;
+  width: 100%;
+  /* phase3-update2-007：
+     不再用 height:100% 把 SVG 钉死在容器高度上 —— 那样画布再长容器也不出滚动条。
+     改为由 JS 按节点实际范围写入内联 height（见 updateCanvasSize()），
+     让内容真正撑高，滚轮才能原生翻动。 */
+  min-height: 100%;
+  user-select: none;
+  cursor: default;
+}
+
+#main-svg.panning {
+  cursor: grabbing;
+}
+
+/* phase3-update2-007：工具栏「视图」区 */
+.toolbar-h3-gap {
+  margin-top: 18px;
+}
+
+.toolbar-tip {
+  margin: 0 0 8px;
+  font-size: 11px;
+  line-height: 1.7;
+  color: #9a9a9a;
+}
+
+.toolbar-btn {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 12px;
+  color: #e0e0e0;
+  background: #3a3a3a;
+  border: 1px solid #4a4a4a;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.toolbar-btn:hover {
+  background: #454545;
+  border-color: #5a5a5a;
+}
+
+.toolbar-btn:active {
+  background: #2f2f2f;
+}
+
+/* ---------------- 右侧属性面板 ---------------- */
+
+.properties-panel {
+  flex: 0 0 260px;
+  width: 260px;
+  background: #1e1e1e;
+  color: #dddddd;
+  padding: 12px;
+  overflow-y: auto;
+  border-left: 1px solid #3a3a3a;
+}
+
+.properties-panel h3 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #9d9d9d;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.no-selection {
+  color: #6f6f6f;
+  font-size: 13px;
+  margin: 0;
+}
+
+.properties-panel label {
+  display: block;
+  margin: 10px 0 4px;
+  font-size: 12px;
+  color: #9d9d9d;
+}
+
+.properties-panel input[type="text"],
+.properties-panel select,
+.properties-panel textarea {
+  width: 100%;
+  padding: 6px 8px;
+  background: #2a2a2a;
+  color: #e6e6e6;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.properties-panel input[type="text"]:focus,
+.properties-panel select:focus,
+.properties-panel textarea:focus {
+  outline: none;
+  border-color: #007aff;
+}
+
+.properties-panel button {
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+/* phase3-update2-018：.btn-save 已随「保存」按钮一并删除（全字段自动落库） */
+
+.btn-delete {
+  background: #3a3a3a;
+  color: #ff6b6b;
+}
+
+.btn-delete:hover { background: #4a4a4a; }
+
+/* v1.5：复制此块 —— 与删除同为「次级操作」，用中性灰底，不去抢保存按钮的视觉 */
+.btn-copy {
+  background: #333a44;
+  color: #c9d4e3;
+}
+
+.btn-copy:hover { background: #3f4854; }
+
+/* ---------------- 底部状态栏 ---------------- */
+
+.status-bar {
+  flex: 0 0 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  background: #007acc;
+  color: #ffffff;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+}
+
+/* ---------------- SVG 节点 ---------------- */
+
+.node {
+  cursor: move;
+}
+
+.node .node-shape {
+  stroke: #6f6f6f;
+  stroke-width: 1.5;
+  fill: #3c3c3c;
+}
+
+.node .node-label {
+  fill: #e6e6e6;
+  font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+  font-size: 13px;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
+/* end 类型：实心矩形（填充更亮以示区别） */
+.node.node-end .node-shape {
+  fill: #4f5563;
+}
+
+/* 选中态：蓝色描边 + 外发光 */
+.node.selected .node-shape {
+  stroke: #007aff;
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 6px rgba(0, 122, 255, 0.9));
+}
+
+.node.selected .node-label {
+  fill: #ffffff;
+}
+
+.selection-outline {
+  fill: none;
+  stroke: #007aff;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  pointer-events: none;
+}
+
+/* ---------------- 连线按钮（phase3-update2-018） ----------------
+   原「出线管理」区已精简：只留「+ 连接节点」这一个绿色按钮。
+   标题「出线」与出线列表已删除 —— 该按钮一次连完成功线/失败线两类，
+   列表与画布上的连线重复（要删线：点画布上的线 → Delete）。 */
+
+#connection-section {
+  margin-top: 14px;
+  border-top: 1px solid #3a3a3a;
+  padding-top: 10px;
+}
+
+.properties-panel h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #9d9d9d;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.btn-add-conn {
+  background: #28a745;
+  color: #ffffff;
+}
+
+.btn-add-conn:hover { background: #34c759; }
+
+/* phase3-update2-018：.conn-empty / .conn-row / .conn-row-text / .conn-row-del /
+   #connections-list / #connection-section hr 已随出线列表一并删除 */
+
+/* ---------------- 流程控制（phase3-005） ---------------- */
+
+#flow-section {
+  margin-top: 14px;
+  border-top: 1px solid #3a3a3a;
+  padding-top: 10px;
+}
+
+#flow-section small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #9d9d9d;
+}
+
+/* number 输入框复用 text 输入框的观感（上面只写了 input[type="text"]） */
+#flow-section input[type="number"] {
+  width: 100%;
+  padding: 6px 8px;
+  background: #2a2a2a;
+  color: #e6e6e6;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+#flow-section input[type="number"]:focus {
+  outline: none;
+  border-color: #007aff;
+}
+
+/* phase3-update2-018：.btn-save-flow 已随「保存流程」按钮一并删除（flow 各控件自动落库） */
+
+/* 失败处理分支：红色边框高亮，与成功路径做视觉区分 */
+#flow-fail-section {
+  margin-top: 10px;
+  padding: 8px;
+  border: 1px solid #8a3b3b;
+  border-radius: 4px;
+  background: rgba(138, 59, 59, 0.12);
+}
+
+#flow-fail-section label {
+  margin-top: 6px;
+}
+
+/* v1.5 报警标识：琥珀色卡片 —— 表达「这里有跨节点的共用约定」，与失败分支的红色区分开。
+   仅当信号角色是「报警指示（DO）」或已填过值时显示（见 refreshAlarmSection）。 */
+#flow-alarm-section {
+  margin-top: 10px;
+  padding: 8px;
+  border: 1px solid #8a7a3b;
+  border-radius: 4px;
+  background: rgba(138, 122, 59, 0.12);
+}
+
+#flow-alarm-section label {
+  margin-top: 6px;
+}
+
+#flow-alarm-section small {
+  color: #d8cfa6;
+}
+
+/* v1.5：报警标识 —— 输入 + 「已用过的 ▾」同排；下面一行「还有谁也填了」 */
+.alarm-tag-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* 覆盖 .properties-panel input[type=text] 的 width:100% —— 在 flex 里会算出 0 宽，
+   输入内容被整条裁掉（实测踩过）。flex-basis 用 auto，让输入框吃掉剩余宽度。 */
+.alarm-tag-row input[type="text"] {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+/* 覆盖 .properties-panel button 的 width:100% / margin-top:10px（同 .dev-card-del 的做法） */
+#flow-alarm-pick {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+  padding: 5px 8px;
+  font-size: 11px;
+  white-space: nowrap;
+  background: #3a3a3a;
+  color: #d8cfa6;
+  border: 1px solid #6d6238;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+#flow-alarm-pick:hover { background: #4a4a4a; }
+
+/* 标题上的「可选」小标 —— 常驻显示时提醒它不是必填 */
+.opt-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: normal;
+  color: #9a9a9a;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* 互指提示：还有哪些块填了同一个标识（对上时变绿） */
+.alarm-echo {
+  display: block;
+  margin-top: 4px;
+  color: #9a9a9a;
+}
+
+.alarm-echo.alarm-echo-ok { color: #7fc97f; }
+
+/* ---------------- 连线模式光标 ---------------- */
+
+#main-svg.connecting {
+  cursor: crosshair;
+}
+
+#main-svg.connecting .node {
+  cursor: crosshair;
+}
+
+/* ---------------- 节点 "+" 出线手柄 ---------------- */
+
+.connect-handle {
+  cursor: crosshair;
+}
+
+.connect-handle .connect-handle-bg {
+  fill: #28a745;
+  stroke: #ffffff;
+  stroke-width: 1;
+  opacity: 0.92;
+}
+
+.connect-handle:hover .connect-handle-bg {
+  fill: #34c759;
+  opacity: 1;
+}
+
+/* phase3-update2-006：拖拽拉线时的手感 —— 手柄按下去变小变暗，"抓住了" */
+.connect-handle.dragging .connect-handle-bg {
+  fill: #1e7a34;
+  opacity: 1;
+}
+
+.connect-handle .connect-handle-text {
+  fill: #ffffff;
+  font-family: Arial, sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+/* ---------------- phase3-update2-006：拖拽拉线预览 ---------------- */
+
+/* 跟手鼠标的虚线（未落到目标时） */
+.drag-conn-path {
+  stroke: #34c759;
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  fill: none;
+  pointer-events: none;
+}
+
+/* 落到目标节点上：线变实色，表示"可以松手了" */
+#drag-layer.drop-ok .drag-conn-path {
+  stroke: #28a745;
+  stroke-width: 2.5;
+  stroke-dasharray: none;
+}
+
+/* 目标节点高亮：绿色虚线描边，明确"能放这里" */
+#nodes-layer .node.drop-hover .node-shape {
+  stroke: #28a745;
+  stroke-width: 2.5;
+}
+
+#nodes-layer .node.drop-hover .node-label {
+  fill: #7ee29a;
+}
+
+/* ---------------- SVG 连线 ---------------- */
+
+.connection-hit {
+  fill: none;
+  stroke: transparent;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.connection-path {
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.connection-label {
+  font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+  font-size: 11px;
+  paint-order: stroke;
+  stroke: #2d2d2d;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* 连线选中态高亮 */
+.connection.selected .connection-path {
+  stroke: #007aff;
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 5px rgba(0, 122, 255, 0.9));
+}
+
+.connection.selected .connection-label {
+  fill: #007aff;
+}
+
+/* ---------------- 连线类型选择弹窗 ---------------- */
+
+#conn-type-popup {
+  display: none;
+  position: fixed;
+  z-index: 100;
+  min-width: 132px;
+  padding: 8px;
+  background: #252526;
+  border: 1px solid #3a3a3a;
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+#conn-type-popup .conn-type-title {
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: #9d9d9d;
+}
+
+#conn-type-popup button {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 12px;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+#conn-type-popup .conn-type-success { background: #007aff; }
+#conn-type-popup .conn-type-success:hover { background: #1a8cff; }
+#conn-type-popup .conn-type-fail { background: #8a3b3b; }
+#conn-type-popup .conn-type-fail:hover { background: #a34545; }
+
+/* ---------------- Header 动作按钮（phase3-006） ---------------- */
+
+.header-title {
+  flex: 0 0 auto;
+}
+
+.header-btn {
+  margin-left: auto;
+  padding: 5px 12px;
+  border: 1px solid #007aff;
+  border-radius: 4px;
+  background: #007aff;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.header-btn:hover {
+  background: #1a8cff;
+  border-color: #1a8cff;
+}
+
+/* ---------------- BOM 物料清单（phase3-006） ---------------- */
+
+#bom-panel {
+  display: none;            /* JS 切换为 flex */
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 200;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.55);
+  align-items: center;
+  justify-content: center;
+}
+
+.bom-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 900px;
+  max-height: 100%;
+  padding: 16px;
+  background: #252526;
+  border: 1px solid #3a3a3a;
+  border-radius: 8px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6);
+}
+
+.bom-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #3a3a3a;
+}
+
+.bom-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #ffffff;
+  letter-spacing: 0.5px;
+}
+
+.bom-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+.bom-actions button {
+  width: auto;
+  margin: 0;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 12px;
+  color: #ffffff;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.btn-bom-refresh { background: #3a3a3a; color: #dddddd !important; }
+.btn-bom-refresh:hover { background: #4a4a4a; }
+.btn-bom-export { background: #28a745; }
+.btn-bom-export:hover { background: #34c759; }
+.btn-bom-close { background: #8a3b3b; }
+.btn-bom-close:hover { background: #a34545; }
+
+.bom-summary {
+  padding: 10px 2px;
+  font-size: 12px;
+  color: #9d9d9d;
+}
+
+.bom-table-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+}
+
+#bom-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+#bom-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 10px;
+  background: #2a2a2a;
+  color: #9d9d9d;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid #3a3a3a;
+}
+
+#bom-table td {
+  padding: 7px 10px;
+  color: #e6e6e6;
+  border-bottom: 1px solid #303030;
+  vertical-align: top;
+  word-break: break-all;
+}
+
+/* 分组标题行：类型 + 小计 */
+.bom-group-row td {
+  padding: 6px 10px;
+  background: #2c2c2c;
+  color: #4da3ff;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  border-bottom: 1px solid #3a3a3a;
+}
+
+.bom-row:hover td {
+  background: #303030;
+}
+
+#bom-table .bom-num {
+  width: 56px;
+  text-align: right;
+  color: #9d9d9d;
+  white-space: nowrap;
+}
+
+#bom-table .col-index,
+#bom-table .col-count {
+  width: 56px;
+  text-align: right;
+}
+
+#bom-table .col-name { width: 18%; }
+#bom-table .col-type { width: 10%; }
+#bom-table .col-model { width: 18%; }
+
+.bom-empty {
+  padding: 22px !important;
+  text-align: center;
+  color: #6f6f6f !important;
+}
+
+/* ---------------- 设备基础信息区（phase3-update） ---------------- */
+/* Header 下方的独立横条，不改变 .workspace 三栏布局 */
+
+.project-info-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 16px;
+  background: #252526;
+  color: #dddddd;
+  border-bottom: 1px solid #3a3a3a;
+  font-size: 12px;
+}
+
+.project-info-bar label {
+  flex: 0 0 auto;
+  color: #9d9d9d;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.project-info-bar input[type="text"] {
+  flex: 0 0 150px;
+  width: 150px;
+  padding: 5px 8px;
+  background: #2a2a2a;
+  color: #e6e6e6;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.project-info-bar #proj-desc {
+  flex: 1 1 220px;
+  width: auto;
+  min-width: 160px;
+}
+
+.project-info-bar input[type="text"]:focus {
+  outline: none;
+  border-color: #007aff;
+}
+
+/* phase3-update2-018：.project-info-bar .btn-save-proj 已随「保存项目信息」按钮一并删除
+   （三个框的 input 事件直接走 800ms 防抖落库） */
+
+/* ---------------- 属性面板：信号角色 / 执行机构 / 检测元件（phase3-update） ---------------- */
+/* 与 #flow-section 同一套分隔观感，三个 section 依次排在删除按钮与「出线」之间 */
+
+#function-section,
+#executor-section,
+#detection-section {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid #3a3a3a;
+}
+
+#function-section h4,
+#executor-section h4,
+#detection-section h4 {
+  margin: 0 0 8px;
+}
+
+/* 执行器参数用 number，上面的通用规则只覆盖了 text，这里补齐观感 */
+#executor-section input[type="number"] {
+  width: 100%;
+  padding: 6px 8px;
+  background: #2a2a2a;
+  color: #e6e6e6;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+#executor-section input[type="number"]:focus {
+  outline: none;
+  border-color: #007aff;
+}
+
+/* 参数行：[标签] [输入] 等宽横排 */
+.exec-param-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.exec-param-row label {
+  flex: 0 0 70px;
+  margin: 0;
+  line-height: 28px;
+}
+
+.exec-param-row input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.properties-panel .btn-add-param {
+  width: auto;
+  margin-top: 4px;
+  padding: 4px 8px;
+  background: #3a3a3a;
+  color: #9d9d9d;
+  font-size: 11px;
+}
+
+/* ---------------- 属性面板按角色筛选（phase3-update2-001） ---------------- */
+
+/* 结构节点说明（merge / branch / end 不承载器件时显示） */
+.node-role-hint {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  background: #2a2a2a;
+  border-left: 3px solid #6f6f6f;
+  border-radius: 4px;
+  color: #9d9d9d;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* DO / DI 标识徽章 */
+.io-badge {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 3px 9px;
+  border-radius: 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.io-badge-do {
+  background: rgba(255, 159, 10, 0.16);
+  border: 1px solid rgba(255, 159, 10, 0.5);
+  color: #ffb340;
+}
+
+.io-badge-di {
+  background: rgba(10, 132, 255, 0.16);
+  border: 1px solid rgba(10, 132, 255, 0.5);
+  color: #64b5ff;
+}
+
+.io-badge-none {
+  background: #2a2a2a;
+  border: 1px solid #3a3a3a;
+  color: #9d9d9d;
+}
+
+/* phase3-update2-005 T008：通讯档（HMI 软触发，不占物理 IO）——紫色，与 DO 橙 / DI 蓝区分 */
+.io-badge-com {
+  background: rgba(175, 82, 222, 0.16);
+  border: 1px solid rgba(175, 82, 222, 0.5);
+  color: #ce93d8;
+}
+
+/* v1.6：提示档（报警提示 —— 参考信息，不占物理 IO）——灰绿，与前三档都区分开 */
+.io-badge-hint {
+  background: rgba(52, 199, 89, 0.14);
+  border: 1px solid rgba(52, 199, 89, 0.42);
+  color: #7fd99a;
+}
+
+/* ---------------- phase3-update2-005 T010：流程控制区引导 ----------------
+   phase3-update2-018：.flow-hint-line / .flow-empty-tip / .flow-target-hint 全部删除。
+   —— 「按住 + 手柄拖线」与「还没有出线」这两段提示已移除：
+   连线统一走「+ 连接节点」按钮（点按钮 → 点目标块，期间状态栏会逐步提示），
+   加上画布上直接按 '+' 拖拽，不再需要面板里常驻教学文案。 */
+
+/* section 标题上的「输出侧 / 输入侧」小标签 */
+.side-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  font-size: 10px;
+  font-weight: normal;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.side-tag-do {
+  background: rgba(255, 159, 10, 0.16);
+  border: 1px solid rgba(255, 159, 10, 0.45);
+  color: #ffb340;
+}
+
+.side-tag-di {
+  background: rgba(10, 132, 255, 0.16);
+  border: 1px solid rgba(10, 132, 255, 0.45);
+  color: #64b5ff;
+}
+
+/* 类型下拉 + 登记按钮同一行 */
+.type-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.type-row select {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.properties-panel .btn-register-type {
+  flex: 0 0 auto;
+  width: 30px;
+  margin: 0;
+  padding: 0;
+  background: #3a3a3a;
+  color: #9d9d9d;
+  border: 1px solid #4a4a4a;
+  border-radius: 4px;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.properties-panel .btn-register-type:hover {
+  background: #007aff;
+  color: #ffffff;
+}
+
+/* 信号别名行：安全保护等角色下按需隐藏 */
+#detect-alias-row {
+  margin: 0;
+}
+
+.properties-panel .btn-add-param:hover { background: #4a4a4a; }
+
+/* ================================================================
+   批次 C（phase3-update2-003）：执行/反馈卡片列表 + 器件库面板
+   ================================================================ */
+
+/* ---------------- 属性面板：动作 / 反馈卡片列表 ---------------- */
+
+#executors-list,
+#detections-list {
+  margin-top: 4px;
+}
+
+/* 卡片：一个动作 / 一条反馈 = 一张卡；一个节点可挂多张 */
+.dev-card {
+  margin-bottom: 8px;
+  padding: 8px 10px 4px;
+  background: #232323;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+}
+
+/* 执行侧蓝、输入侧青，和 side-tag 的配色对齐，扫一眼能分清输出/输入 */
+.dev-card[data-kind="exec"] { border-left: 2px solid #3f6fa8; }
+.dev-card[data-kind="detect"] { border-left: 2px solid #2f8f8a; }
+
+.dev-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.dev-card-title {
+  color: #9d9d9d;
+  font-size: 11px;
+  letter-spacing: 0.5px;
+}
+
+/* 行内删除按钮：覆盖 .properties-panel button 的 width:100% / margin-top */
+.properties-panel .dev-card-del {
+  width: auto;
+  margin: 0 0 0 auto;
+  padding: 2px 8px;
+  background: #3a3a3a;
+  color: #9d9d9d;
+  border: 1px solid #4a4a4a;
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.properties-panel .dev-card-del:hover {
+  background: #ff453a;
+  color: #ffffff;
+}
+
+/* 卡片内一行字段：[标签][控件] 横向并排 */
+.dev-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.properties-panel .dev-field > label {
+  flex: 0 0 62px;
+  margin: 0;
+  line-height: 26px;
+  font-size: 11px;
+}
+
+.properties-panel .dev-field input[type="text"],
+.properties-panel .dev-field select {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+/* 类型下拉 + 「＋登记」按钮同一行：复用文件上方已有的 .type-row 规则，此处不重复定义 */
+
+/* 参数区容器：内部沿用已有的 .exec-param-row 版式（块级堆叠），这里只补一个下间距。
+   注意别把容器设成 flex —— 那些 .exec-param-row 是块级行，横排会被压缩变形。 */
+.dev-params {
+  margin: 2px 0 5px;
+}
+
+/* 「+ 添加参数」按钮：复用文件上方已有的 .properties-panel .btn-add-param 规则 */
+
+/* 参数键 / 值输入框：沿用 .exec-param-row input 的等宽 flex，此处不另行改造 */
+
+/* 引用器件库后的只读摘要行（此时卡片不再展示可编辑字段） */
+.dev-summary {
+  margin: 2px 0 6px;
+  padding: 5px 8px;
+  background: #2a2a2a;
+  border-left: 2px solid #4a7fb5;
+  border-radius: 3px;
+  color: #b8d4f0;
+  font-size: 11px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+/* 空列表提示 */
+.dev-card-empty {
+  margin: 0 0 6px;
+  color: #6f6f6f;
+  font-size: 11px;
+}
+
+/* 「+ 添加动作 / 反馈」按钮 */
+.properties-panel .btn-add-item {
+  width: auto;
+  margin-top: 2px;
+  padding: 4px 8px;
+  background: #3a3a3a;
+  color: #9d9d9d;
+  font-size: 11px;
+}
+
+.properties-panel .btn-add-item:hover { background: #4a4a4a; }
+
+/* ---------------- 器件库面板 ---------------- */
+
+#device-panel {
+  display: none;            /* JS 切换为 flex */
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 210;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.55);
+  align-items: center;
+  justify-content: center;
+}
+
+.device-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 980px;
+  max-height: 100%;
+  padding: 16px;
+  background: #252526;
+  border: 1px solid #3a3a3a;
+  border-radius: 8px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6);
+}
+
+.device-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #3a3a3a;
+}
+
+.device-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #ffffff;
+  letter-spacing: 0.5px;
+}
+
+.device-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+.device-actions button {
+  width: auto;
+  margin: 0;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 12px;
+  color: #ffffff;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.btn-device-add { background: #28a745; }
+.btn-device-add:hover { background: #34c759; }
+.btn-device-close { background: #8a3b3b; }
+.btn-device-close:hover { background: #a34545; }
+
+/* 顶部说明：为什么隐藏配套件不用在这里录 */
+.device-hint {
+  padding: 9px 2px;
+  color: #9d9d9d;
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.device-hint b { color: #c8c8c8; }
+
+.device-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.device-group-title {
+  margin: 10px 0 6px;
+  padding-bottom: 4px;
+  color: #4da3ff;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  border-bottom: 1px solid #3a3a3a;
+}
+
+.device-card {
+  margin-bottom: 8px;
+  padding: 8px 10px 4px;
+  background: #232323;
+  border: 1px solid #3a3a3a;
+  border-left: 2px solid #3f6fa8;
+  border-radius: 4px;
+}
+
+.device-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.device-id-tag {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  background: #33395c;
+  color: #cfe0ff;
+  border-radius: 3px;
+  font-size: 11px;
+  font-family: Consolas, "Courier New", monospace;
+  letter-spacing: 0.5px;
+}
+
+.device-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.device-cell {
+  display: flex;
+  flex: 1 1 150px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.device-cell.narrow { flex: 0 0 110px; }
+
+.device-cell label {
+  flex: 0 0 54px;
+  margin: 0;
+  color: #9d9d9d;
+  font-size: 11px;
+  line-height: 26px;
+}
+
+.device-cell input[type="text"],
+.device-cell select {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 6px;
+  background: #2a2a2a;
+  color: #e6e6e6;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.device-cell input[type="text"]:focus,
+.device-cell select:focus {
+  outline: none;
+  border-color: #007aff;
+}
+
+.device-del {
+  flex: 0 0 auto;
+  margin: 0 0 0 auto;
+  padding: 2px 8px;
+  background: #3a3a3a;
+  color: #9d9d9d;
+  border: 1px solid #4a4a4a;
+  border-radius: 3px;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.device-del:hover {
+  background: #ff453a;
+  color: #ffffff;
+}
+
+.device-empty {
+  margin: 8px 2px;
+  color: #6f6f6f;
+  font-size: 12px;
+}
+
+/* ---------------- T014 重构：关联动作（侧面板第 1 层入口） ---------------- */
+
+/* 用左侧色条把这个区块和下面的「信号角色」区分开 ——
+   它是录入起点，不是又一项普通字段 */
+#related-action-section {
+  margin: 0 0 4px;
+  padding: 8px 10px 10px;
+  background: #22262c;
+  border-left: 3px solid #ff9f0a;
+  border-radius: 4px;
+}
+
+#related-action-section h4 {
+  margin: 0 0 2px;
+}
+
+#related-action-section select {
+  border-color: #3f4650;
+}
+
+#related-action-section select:focus {
+  border-color: #ff9f0a;
+  outline: none;
+}
+
+.related-action-hint {
+  display: block;
+  margin: 6px 0 0;
+  color: #8a8a8a;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+/* 提示文案被替换成「配套检测请按实际配置」时的强调态 */
+.related-action-hint.hint-notice {
+  color: #d8a55f;
+}
+
+.related-action-hint.hint-notice b {
+  color: #ffb340;
+}
+
+/* ---------------- 轻量提示浮层（T014 重构） ---------------- */
+
+.toast-host {
+  position: fixed;
+  left: 50%;
+  bottom: 48px;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toast {
+  max-width: 420px;
+  padding: 9px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #f2f2f2;
+  background: #333a44;
+  border: 1px solid #4a525d;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.toast.toast-show {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.toast-error {
+  background: #3a2124;
+  border-color: #7a3b40;
+  color: #ff9a9a;
+}
+
+.toast-ok {
+  background: #1f3327;
+  border-color: #3f7a55;
+  color: #8ee0ab;
+}
+
+.toast-info {
+  background: #2a3138;
+  border-color: #4a525d;
+  color: #cfd6e4;
+}

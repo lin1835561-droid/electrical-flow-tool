@@ -1,0 +1,64 @@
+{
+  "task_id": "phase3-update2-002",
+  "title": "前置条件器件录入（批次 B）",
+  "status": "DONE_SUBMITTED",
+  "completed_at": "2026-10-06T08:47:26Z",
+  "completion_time": "2026-10-06T08:47:26Z",
+  "batch": "B",
+  "files_created": [
+    "tasks/active/task-phase3-update2-002-entry-devices.md"
+  ],
+  "files_modified": [
+    "core/schema.py",
+    "templates/index.html",
+    "static/js/editor.js",
+    "static/css/style.css"
+  ],
+  "not_modified_as_required": [
+    "core/node_api.py",
+    "core/data_store.py",
+    "app.py",
+    "config.py",
+    "static/js/svg-render.js",
+    "docs/SCHEMA.md",
+    "docs/PHASE4-INTEGRATION.md"
+  ],
+  "self_check_results": {
+    "A1_step_shows_entry_device_area": "PASS",
+    "A2_empty_hint_shown": "PASS",
+    "A3_add_creates_one_row": "PASS",
+    "A4_row_has_four_fields": "PASS",
+    "A5_add_second_row": "PASS",
+    "A6_rows_do_not_cross_contaminate": "PASS",
+    "A7_new_row_is_empty": "PASS",
+    "A8_type_input_has_datalist_with_options": "PASS",
+    "A9_options_include_temp_and_pressure_gauge": "PASS",
+    "A10_persisted_as_array_of_two": "PASS",
+    "A11_first_item_field_by_field": "PASS",
+    "A12_second_item_field_by_field_with_free_text_type": "PASS",
+    "A13_delete_first_row_leaves_one": "PASS",
+    "A14_remaining_row_is_original_second": "PASS",
+    "A15_persisted_after_delete": "PASS",
+    "B1_entry_devices_survive_other_flow_edits": "PASS",
+    "B2_other_flow_fields_still_apply": "PASS",
+    "B3_merge_node_also_shows_entry_device_area": "PASS",
+    "B4_node_without_data_shows_empty": "PASS",
+    "B5_reselect_node_restores_values": "PASS",
+    "B6_values_survive_page_reload": "PASS",
+    "C1_batch_a_rules_unaffected": "PASS",
+    "C2_entry_device_area_independent_of_function_filter": "PASS",
+    "C3_drag_creates_node": "PASS",
+    "C4_new_node_has_clean_entry_device_list": "PASS",
+    "C5_delete_key_removes_node": "PASS",
+    "C6_delete_sends_delete_request_200": "PASS",
+    "C7_bom_panel_opens_with_rows": "PASS",
+    "C8_no_js_runtime_error_excluding_favicon": "PASS",
+    "C8b_only_404_is_favicon": "PASS",
+    "C9_no_failed_write_request": "PASS",
+    "C10_no_4xx_5xx_except_favicon": "PASS"
+  },
+  "self_check_summary": "32/32 PASS（playwright-core + 本机 Chrome headless 真实驱动页面操作）",
+  "notes": "【新增字段】node.flow.entry_devices[]（可选数组，默认 []），元素字段与 detection 完全同形：type / part_model / signal_alias / signal_type。语义恒为输入侧（DI / AI）——条件即「等信号到来」，不存在 DO；Agent 统计输入点数时应一并计入。core/schema.py 新增 EntryDevice dataclass，Flow 增加字段。【零后端改动】验证结论：flow 已在 node_api._OPTIONAL_FIELDS + _NESTED_FIELDS，浅合并天然承载新增子数组；实测 POST /api/nodes 返回的新节点 flow 已含 entry_devices:[]。【已修代码缺陷-自检发现】首轮自检 21/30，其中 A15/B1/B5/B6 四项失败为**同一个真 bug**：列表整体重建（listEl.innerHTML=\"\"）时，被拆掉的旧输入框会抛出一次原生 change 事件（失焦触发），该事件被我的委托监听接住，读到的是「拆除前」的 DOM，于是把删除前的旧数组回写进模型 → 表现为「界面上那一行删掉了，但落库的还是旧的」。用运行时函数包装做调用序列追踪定位（trace 显示 removeEntryDevice 后模型已切成 1 条，紧接着 render 内部又出现一次 collectEntryDevices len=2 并触发 debouncedFlowSync）。修复：加 entryRendering 闸门（重建期间丢弃事件）+ evt.target.isConnected===false 双保险。复跑全 PASS。【测试脚本自身问题-非产品缺陷】C3/C4/C5/C6 失败原因是我的测试手势错误：在工具项上按了就松开，而 document 级 mouseup 处理器会把 dragState 清掉（「松手不在画布上 → 取消」）。真实用户手势是「按下工具项 → 拖到画布 → 在画布上松开」，改用该手势后通过。产品逻辑本身正确。【404 说明】控制台唯一 404 是 /favicon.ico：app.py 无该路由（已列路由清单核对）、index.html 未引用任何图标，属浏览器自动请求，改动前即存在。已在自检中精确剔除并单独记为 C8b。【交互设计差异】条件器件的「类型」用 text 输入 + datalist 候选，而非执行机构/检测元件那套「select + 自定义文本 + ＋登记按钮」。理由：条件器件是自由列表，每行塞一套哨兵值机制会把面板撑爆；datalist 一个输入框同时支持选候选与直接打字，天然开放。这是刻意差异，已在任务书说明。【显示范围】merge / branch / end 同样显示条件器件区（与「流程控制」同区、共进退）。批次 A 隐藏的是信号角色/执行机构/检测元件三块，不含流程控制，两个判断互不冲突；C1/C2 已回归验证。【运行时数据】自检前按字节备份 data/nodes.json（md5=480316e8a31064ee0727aeb5d148b463），自检后原样还原并复核 md5 一致，data/ 目录无其他残留（Issue 005）。【端口】自检前 netstat 查 5000 被占用，curl /api/ping 确认为本项目自身 Flask 实例（新代码已由 reloader 生效）→ 复用，未 taskkill 任何进程（Issue 002）。【备份】按 Issue 001 未新建/未覆盖既有 .bak（core/schema.py.bak 等仍是 phase3-001 骨架占位，不具回滚能力）；真实备份在系统临时目录 /tmp/ef3_backup/。【未做】docs/SCHEMA.md 与 docs/PHASE4-INTEGRATION.md 的 entry_devices 说明留到批次 C 一次性同步（避免两份文档描述不一致）；entry_devices 与器件库的 device_id 关联同样属批次 C。【git】仍未提交。"
+  ,
+  "git_hash_if_available": null
+}

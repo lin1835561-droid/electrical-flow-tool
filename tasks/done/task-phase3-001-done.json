@@ -1,0 +1,31 @@
+{
+  "task_id": "phase3-001",
+  "title": "Flask骨架与项目结构",
+  "status": "DONE",
+  "completed_at": "2026-10-05T09:22:05Z",
+  "completion_time": "2026-10-05T09:22:05Z",
+  "files_created": [
+    "app.py",
+    "core/__init__.py",
+    "core/schema.py",
+    "templates/index.html",
+    "static/css/style.css",
+    "static/js/editor.js",
+    "static/js/svg-render.js",
+    "requirements.txt"
+  ],
+  "files_modified": [
+    ".gitignore"
+  ],
+  "self_check_results": {
+    "pip_install": "PASS",
+    "server_start": "PASS",
+    "ping_endpoint": "PASS",
+    "home_page": "PASS",
+    "project_endpoint": "PASS",
+    "server_shutdown": "PASS",
+    "encoding_utf8": "PASS"
+  },
+  "notes": "1) config.py 在任务开始前已存在，内容与任务书给定片段逐字相同，因此未改动、未加 .bak（已核验字节一致）。2) 产出物清单外额外新增 core/__init__.py（78B，仅一行 docstring）——为使 'from core.schema import ...' 成为显式包导入，避免依赖命名空间包的隐式行为；如不需要可删。3) 未新增 ManualAddition 数据类：任务书列出的 6 个数据类不含它，已按最小范围处理，如需请下 Task。4) app.py 里加了 app.json.sort_keys = False 一行，作用是让 /api/project 的 JSON 键序与 SCHEMA.md 书写顺序一致（Flask 3.x 默认按键名排序）。5) 自检环境：Python 3.12.10（C:\\Users\\YFB\\AppData\\Local\\Programs\\Python\\Python312\\python.exe），该环境已有 flask 3.1.3，故 pip install 为 already-satisfied、exit=0（输出里 '~eadroom-ai' 告警为环境既有无关项）。6) server_shutdown 的验证方式说明：在非交互 shell 中用程序化 SIGINT 无法把控制台 Ctrl+C 投递给原生 python.exe（debug=True 的 Werkzeug reloader 另派生了子进程），故改用终止进程树验证——随后实测端口 5000 无监听、Win32_Process 中无 electrical-flow-tool 相关进程（NO_RESIDUAL），无残留。真实终端里 Ctrl+C 由 Werkzeug 正常收尾。7) 按用户指示未执行 git commit，git_hash_if_available 为 null，由用户自行提交。",
+  "git_hash_if_available": null
+}

@@ -1,0 +1,59 @@
+{
+  "task_id": "phase3-update2-017",
+  "title": "新增信号角色 alarm_notice「报警提示（无 DO）」；报警内容候选池改为「标记即登记」；flow.alarm_tag 语义扩展为「报警内容」（schema v1.6）",
+  "status": "done",
+  "finished_at": "2026-10-12",
+  "trigger": "用户报：『报警标识选不到已做过的报警「取袋气缸下降到位检测出错」』，并提议：①信号角色加一个不占 DO 的「报警提示」，标了它就等于把这条报警录入了；②后面同一条报警的块选同样角色后能下拉选到它；③Agent 也要知道这是同一条报警。用户拍板：一个框（填人话）、不露器件区、清掉 #21 手打的旧值。",
+  "root_cause": {
+    "选不到的原因": "候选池货源只有一类 —— 『已经填过 flow.alarm_tag 的节点』。真实数据里 #9 从没填过（且 v1.5 的框对它不可见），所以候选为空；而系统里压根没有一个动作叫『把一条报警登记下来』，手填前一个块不打字，后一个块就永远没东西可选。",
+    "为什么需要新角色": "原枚举里唯一的报警角色是 alarm_output（报警指示 DO），它隐含『本节点要占 1 个物理输出点』。用户的报警常常只是给下游 Agent 写程序的参考信息，不该占点。"
+  },
+  "changes": [
+    "core/schema.py：FUNCTION_ENUMS 新增 alarm_notice；FUNCTION_NAMES 加『报警提示（无 DO）』；SCHEMA_VERSION 1.5 → 1.6；alarm_tag 字段注释重写为『报警内容』语义（v1.5 字段名保留以兼容旧数据）",
+    "static/js/editor.js：FUNCTION_SECTION_RULES 加 alarm_notice:{exec:false, detect:false, simple:false}（与 operator_action 同款干净版式，不露器件区）",
+    "static/js/editor.js：FUNCTION_IO 新增第四档 { dir:'提示', text:'参考信息 · 不占物理 IO' }；refreshIoBadge 加 io-badge-hint 分支",
+    "static/js/editor.js：新增 alarmContentOf(x) —— 优先取 flow.alarm_tag，为空且 function==='alarm_notice' 时用节点名兜底；alarmTagUsage() 改用它收集候选 → 『标上角色』即等于『这条报警已登记进候选池』",
+    "static/js/editor.js：refreshAlarmEcho() 改用『有效报警内容』比对，文案改为『还有 #x 也是同一条报警』",
+    "static/js/editor.js：applyFunctionChange() —— 切到 alarm_notice 且内容为空时用节点名自动预填（只预填、不覆盖），使同源副本天然同名 = 自动同一条报警",
+    "static/js/editor.js【关键修复】：bindSignalFields() 的角色 change handler —— 切到 alarm_notice 时改走 syncNodeAll() 而非 debouncedSync()。原因：debouncedSync 的 PUT 载荷不含 flow，预填的 flow.alarm_tag 落不了盘（首轮自检 D1/D3/E4 三项失败即此因）",
+    "templates/index.html：prop-function 新增 option『报警提示（无 DO）』；报警区 label 由「报警标识」改为「报警内容」、placeholder 改为中文句子示例、说明文案重写（保留字段 id flow-alarm-tag 不动）",
+    "static/css/style.css：新增 .io-badge-hint（灰绿，与 DO 橙 / DI 蓝 / 通讯紫区分）",
+    "docs/SCHEMA.md：§2 function 枚举补 operator_action + alarm_notice 及注释；§2.5 重写为「报警内容」（IO 看信号角色：alarm_output 占点 / alarm_notice 不占点；候选来源两类；自动预填规则）；flow 字段注释行；v1.6 变更日志；新增 v1.5 → v1.6 迁移规则",
+    "docs/PHASE4-INTEGRATION.md：§2.4 表新增 alarm_notice 行（IO 跳过）；§2.5 字段表行更新；§3.0 速查表新增行；§3.5 重写 ⚠️ 段与编辑器侧说明",
+    "data/project.json：schema_version 1.5 → 1.6",
+    "data/nodes.json：#21 的 flow.alarm_tag 由「取袋气缸」清为空串（用户明确授权『帮我清掉』）"
+  ],
+  "not_changed": [
+    "flow.alarm_tag 字段名与位置不变（v1.5 数据零迁移；英文标识与中文句子都合法）",
+    "#9 / #11 等其余 17 个节点逐字节未变；devices.json 全程未变",
+    "data/project.json 只改了 schema_version，哨兵名 __t_proj__ / __t_eq__ 仍未动（待用户裁决）"
+  ],
+  "verification": {
+    "method": "隔离实例（5011，config 四个路径常量全指向临时副本 + 落盘路径断言 + TEMPLATES_AUTO_RELOAD）+ 本机 Chrome headless",
+    "result": "21/21 通过（首轮 17/21，修正后全绿）",
+    "cases": [
+      "B：报警内容区在 step 可见；标签文本已是「报警内容」；prop-function 枚举含 alarm_notice",
+      "C：#9 切 alarm_notice → io-badge 显示『不占物理 IO』且用 io-badge-hint 样式；角色写入模型；报警内容自动预填为节点名",
+      "D：等防抖后 /api/nodes 确认 #9 的 flow.alarm_tag 与 function 均已落库；F5 后角色与内容都还在",
+      "E：#21 的下拉候选含 #9 登记的内容；切同角色后自动预填同名；互指提示出现并点名 #9；导出 JSON 中 #9 与 #21 的 alarm_tag 完全相同",
+      "F/G：merge(#3) 不显示报警内容区；step(#1/#22) 与 decision(#14) 都显示",
+      "H：alarm_output 仍显示 DO 档；alarm_notice 不占点且不露执行机构区",
+      "I：手填的内容（取袋吸盘压力不足）出现在其他块的下拉候选里",
+      "全程无 JS 报错"
+    ],
+    "first_round_failures": [
+      "D1/D3/E4 —— 切角色后 flow.alarm_tag 未落库。根因：debouncedSync 的载荷不含 flow，只有 syncNodeAll 才带。已在 change handler 修正。",
+      "F2 —— 断言写错：数据里没有 end 节点（#4 实为 step），改为抽样 step 节点验证。"
+    ],
+    "screenshots": ["screenshots/t020-01-alarm-content.png", "screenshots/t020-02-alarm-notice-page.png"]
+  },
+  "user_decisions": {
+    "报警内容字段": "一个框 —— 只填一句人话（如「取袋气缸下降到位检测出错」），两块内容一样 = 同一条报警；不引入『标识』概念",
+    "报警提示角色下的器件区": "不露（纯信息，不配器件）",
+    "#21 旧值": "帮我清掉"
+  },
+  "reported_to_user": [
+    "报警提示角色不占物理 IO，Agent 统计 IO 时必须跳过（同 operator_action 的处理）",
+    "data/nodes.json 被修改（#21 清空），改动前已备份到临时目录、改后逐字段 diff 校验仅此一处变化"
+  ]
+}

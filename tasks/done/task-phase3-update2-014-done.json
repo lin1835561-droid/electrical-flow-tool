@@ -1,0 +1,71 @@
+{
+  "task_id": "phase3-update2-014",
+  "task_alias": "T017",
+  "title": "decision 条件判断节点 + max_retry_count + 画布形状调整（merge 圆角矩形 / branch 三角 / decision 菱形）+ 并发写加固",
+  "status": "done",
+  "date": "2026-10-12",
+  "background": "用户给出一揽子交互改进任务书（Step 1 关联动作选择器 / Step 2 侧面板顺序 / Step 3 decision 节点 + Diamond 形状 + max_retry_count / Step 4 T015 修复）。核实后发现 Step 1、Step 2、Step 4 已在前一轮 T014 重构（update2-012）完成，本轮实际新增的是 Step 3，加上用户批准的两件遗留（project.json 的 schema_version 对齐、服务端并发写加固）。",
+  "key_findings": [
+    "任务书里的三个文件名又不存在（第 N 次）：static/js/sfc-editor.js / static/js/side-panel.js / static/css/sfc-editor.css —— 实际是 static/js/editor.js（140KB 单文件）、static/css/style.css、templates/index.html。任务书写的 drawNodeShape(ctx, node) 也不成立：本项目画布是 **SVG**，实际是 svg-render.js 的 drawNode(parentGroup, nodeId, x, y, w, h, type, isSelected)，按类型建 <polygon> / <rect>。",
+    "Step 1 / Step 2 / Step 4 **已在前一轮完成**，本轮未重复改动：#related-action-section 已是侧面板第 1 层（index.html:87），applyRelatedAction 等函数齐全；T015 的 beginDragConnection 入口 exitConnectionMode(null) 与 finishDragConnection 落空走完整退出都在。",
+    "decision / max_retry_count 属于『文档先行、代码为零』：docs/SCHEMA.md（第 81/124/182/410 行）与 docs/PHASE4-INTEGRATION.md（第 4/170/210/274/283 行）已按 v1.4 写完，代码里搜 decision / max_retry_count 在 .py/.js 零命中。本轮实质是「让代码追上文档」。",
+    "任务书 Step 3 表格与契约文档 v1.4 变更日志不一致：文档只提 merge→圆角矩形 + decision，没提 branch / end；而且任务书把 end 的旧形状写成「椭圆」，实际是直角矩形 rect rx=2。已就形状范围征询用户，用户选「全按任务书」—— merge→圆角矩形、branch→三角、decision→菱形、end 保持现状（仍是 rect rx=2，未改）。",
+    "验收 #8 要求「success 线（绿）和 fail 线（红）」，但 CONN_COLOR_SUCCESS 原值是灰色 #6f6f6f（实线）。契约文档 §3.4 也写「success 绿 / fail 红」。已把成功路径改为绿色 #4caf50（全局生效，不只 decision）。",
+    "左侧「元件库」调色板（.tool-item[data-type]）是创建节点的主入口，原只有 Step/Merge/Branch/End —— 不给它加 Decision，用户就没法新建判断框。已补上，并把符号与画布新形状对齐（Merge ◆→▢、Branch ◇→▶、Step ●→▭、Decision ◆）。",
+    "并发写加固的根因（上一轮已复现）：/api/nodes 的写入是「读整份 nodes.json → 改一条 → 整份覆盖」。Flask 开发服务器默认 threaded=True，两个并发写请求交错会写下残片（JSON 尾部多出上一份文档的尾巴）→ 解析失败 → 节点全丢 + 后续全 404。本轮按批准方案修：整进程一把 RLock 串起「读→改→写」，落盘改「同目录临时文件 + fsync + os.replace」原子替换；_load_nodes 也套同一把锁（Windows 上 os.replace 遇上还开着的读句柄会直接报错）。",
+    "隔离测试的坑（第二次踩）：config.py 的路径常量是**散装**的，DATA_DIR 管 nodes/devices，PROJECT_JSON 是独立常量。本轮隔离脚本把 DATA_DIR / PROJECT_JSON / PARTS_DB / CACHE_DB **四个全部覆盖**，并在启动日志打印确认；另加一条「/api/project 读到的是隔离工程名」的断言做防呆。全程实时 data/ 三文件 md5 未变。",
+    "隔离实例用 debug=False，Jinja 默认不自动重载模板 → 改了 index.html 后自检读到的还是旧模板（.tool-item[data-type=decision] 找不到）。已在隔离脚本里设 TEMPLATES_AUTO_RELOAD=True。"
+  ],
+  "changes": {
+    "core_schema_py": [
+      "NODE_TYPES: (\"step\",\"merge\",\"branch\",\"end\") → 追加 \"decision\"（带注释：条件判断框，一条入线两条出线，配 max_retry_count）",
+      "Flow 新增 max_retry_count: Optional[int] = None（默认 None = 不限次；旧数据无此键读回来仍是 None）"
+    ],
+    "core_node_api_py": [
+      "新增 threading.RLock 常量 _NODES_LOCK + @contextmanager _nodes_txn()，把「读整份 → 改一条 → 整份覆盖」包成临界区",
+      "_load_nodes 加同一把锁（避免 os.replace 时读句柄还开着，Windows 会报错）",
+      "_save_nodes 改为：写 <path>.tmp → flush + os.fsync → os.replace 原子替换；全程持锁",
+      "create_node / update_node / delete_node 三个写路由的读改写整段套进 with _nodes_txn()"
+    ],
+    "data_project_json": [
+      "schema_version: \"1.1\" → \"1.4\"（仅改版本号；工程名 __t_proj__ / __t_eq__ 是更早的测试哨兵值，**未动**，待用户裁决）"
+    ],
+    "templates_index_html": [
+      "#prop-type 下拉新增 <option value=\"decision\">Decision（判断）</option>",
+      "流程控制区新增 #flow-retry-section（含 #flow-max-retry 数字输入 + 说明），位于 #flow-fail-section 之后、超时输入之前",
+      "元件库新增 .tool-item[data-type=decision]，并把 Step/Merge/Branch 的符号与画布新形状对齐"
+    ],
+    "static_js_editor_js": [
+      "TYPE_NAMES 新增 decision: \"判断\"",
+      "ensureFlow 新增 max_retry_count 键（非正数/非数字一律归 null）—— 必须列入，否则面板一刷新就被抹掉（同 T014 的教训）",
+      "refreshFlowSection：取 #flow-retry-section / #flow-max-retry；按 n.type === 'decision' 控制整块显隐（只藏 UI 不动数据）；回填值",
+      "bindFlowBindings：新增 #flow-max-retry 的 input（空 → null；非法中间态等失焦）与 blur（归一）监听，走 debouncedFlowSync"
+    ],
+    "static_js_svg_render_js": [
+      "drawNode switch：新增 case \"decision\"（菱形 polygon，即原 merge 的形状）；merge 改 rect rx=14；branch 改右向三角 polygon 0,0 w,h/2 0,h；end / step 不变",
+      "CONN_COLOR_SUCCESS: #6f6f6f（灰）→ #4caf50（绿），失败路径 #ff6b6b 不变"
+    ]
+  },
+  "verification": {
+    "method": "隔离数据第二实例（5001，临时数据目录 + 全部 config 路径常量覆盖，复用同一份静态资源）+ 本机 Chrome headless 真浏览器端到端；另用 Python 多线程做并发写压测。实时 data/ 全程只读。",
+    "browser_e2e": "28 / 28 通过（A 形状 6 项 / B 重试上限录入 5 项 / C 双出线+循环 5 项 / D 旧数据兼容+持久化 2 项 / E 创建与类型切换 4 项 / H 元件库 3 项 / F 契约版本 1 项 / G 无报错 2 项）",
+    "coverage": [
+      "A1-A6：step rect rx=4；merge rect rx=14；branch polygon 3 点；end 仍 rect rx=2；decision polygon 4 点；class 含 node-decision",
+      "B1-B5：选中 decision → 重试区可见且回填 3；选中 step → 隐藏；改 5 落盘；清空落盘 null；恢复 3",
+      "C1-C5：decision 同时有 success(→7) + fail(→1) 两条出线；fail 指向更小 id 未被拒绝；画布出线含 #4caf50 与 #ff6b6b；UI 改 fail 指向更小 id 落盘成功",
+      "D1-D2：旧节点 #1 的 flow 确实无 max_retry_count 键；刷新后 #6 的值仍是 3（ensureFlow 没丢键）",
+      "E1-E4：UI 把节点切成 decision → 变菱形 + 重试区出现；切回 end → 恢复矩形 + 重试区隐藏；API 新建 decision → 201",
+      "H1-H3：元件库出现 Decision 项；从元件库拖到画布 → 新建的确实是 decision 且画布上是菱形",
+      "G1-G2：无 JS 报错；无非 2xx 接口请求（favicon 的 404 是项目本来就没有该文件，单独排除）"
+    ],
+    "concurrency": "复刻上一轮「8 线程 × 40 次并发 PUT（同一节点，一个只带 flow、一个带 2000 字备注 + executors）」的必现损坏负载：320/320 全 200；nodes.json 仍是合法 JSON；节点数 7 不变；#2 的 name/executors 与 #6 的 max_retry_count 全部保住（无丢失更新）。",
+    "data_integrity": "data/devices.json / nodes.json / project.json 三份 md5 与测试前基线完全一致（OK）。",
+    "artifacts": "screenshots/t017-decision-shapes.png（新形状 + 双出线 + 元件库 Decision 项）"
+  },
+  "leftovers": [
+    "data/project.json 里的 project.name = \"__t_proj__\"、equipment_name = \"__t_eq__\" 仍是更早的测试哨兵值（本轮按批准范围只改了 schema_version，未动这两项）——是否清理待用户裁决。",
+    "core/data_store.py 的 _write_json 仍是「直接 open(w) 覆盖」，project.json / devices.json 同样存在并发写风险（流量远低于 nodes，本轮未在批准范围内，未动）。",
+    "tasks/active/ 里仍有已完成的历史任务书（如 task-phase3-002-crud-api.md，其 type 枚举写的是旧四值）——建议归档而非改写。",
+    "git 从未提交过本项目。"
+  ]
+}

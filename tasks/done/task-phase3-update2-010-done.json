@@ -1,0 +1,90 @@
+{
+  "task_id": "phase3-update2-010",
+  "task_alias": "T013",
+  "title": "清理气缸机械参数：parameters 只留电气字段，机械尺寸交给 Agent 按型号推断",
+  "status": "done",
+  "date": "2026-10-08",
+  "background": "气缸是机械件。用户从机械图纸拿到型号后，只需要填 model + control_mode（单/双电控），缸径/行程等配套信息由 Agent 按型号去 parts.db 查得，不需要在工程 JSON 里记录任何机械尺寸。T013 要求把文档里预设的 cylinder 机械参数字段清掉。",
+  "key_findings": [
+    "任务书第 1 条不成立：docs/SCHEMA.md 全文搜不到 stroke_mm / bore_mm / 缸径（也无「executors[].parameters 按类型参考字段」这张表）。那张表实际只存在于 docs/PHASE4-INTEGRATION.md §五。已按第 1 条授权的『整体简化为一句说明』在 SCHEMA.md §2 末尾补了一行声明，使两份文档口径一致。",
+    "任务书第 3 条『代码层面无需改动』不成立：static/js/editor.js 的 EXECUTOR_PARAM_FIELDS 会在选中 cylinder 时渲染「行程(mm)/缸径(mm)」两个 number 输入框（buildParamsUI / paramsForType），照着填就会把机械尺寸写进 JSON，与目标直接冲突。已与用户确认后一并修改。",
+    "core/schema.py 里有一份同名 EXECUTOR_PARAM_FIELDS 常量，全项目无任何引用（死代码，且其 servo 字段与文档不一致），已删除。",
+    "docs/DATABASE.md 的 cylinders 表也有 bore_mm / stroke_mm —— 那是**物理气缸档案库**（型号 → 缸径/行程/安装接口/配套传感器），正是 Agent 用来推断的依据，属不同域，保留不动。"
+  ],
+  "changes": {
+    "backend": [
+      {
+        "file": "core/schema.py",
+        "type": "modified",
+        "detail": "删除无人引用的 EXECUTOR_PARAM_FIELDS 常量，原位留注释说明 parameters 一律作为开放扩展容器、后端不校验不预设任何键。EXECUTOR_TYPES 仍保留 cylinder（气缸仍是合法类型）。"
+      }
+    ],
+    "frontend": [
+      {
+        "file": "static/js/editor.js",
+        "type": "modified",
+        "detail": "EXECUTOR_PARAM_FIELDS 移除 cylinder 条目（保留 servo / conveyor / valve / indicator / emergency_stop 等电气字段），并更新注释。效果：选「气缸」时参数区走『自由键值对』分支 —— 不再预设任何输入框，但用户仍可手动加参数。CONTROL_MODE_TYPES 未动，气缸仍显示控制模式下拉。"
+      },
+      {
+        "file": "static/js/editor.js",
+        "type": "modified",
+        "detail": "PARAM_KEY_LABELS 里的 stroke_mm / bore_mm 标签**刻意保留**并加注释：仅为兼容旧工程文件回显（老数据里若已有这两个键，摘要显示「行程(mm)」而不是裸键），不是输入预设。"
+      }
+    ],
+    "docs": [
+      {
+        "file": "docs/PHASE4-INTEGRATION.md",
+        "type": "modified",
+        "detail": "§五 参考字段表删除 `cylinder | stroke_mm, bore_mm` 行，表前加一句『机械尺寸一律不记』；§2.2 示例 JSON 的 parameters 改为 {}；§2.2「对 Agent 的含义」中 parameters 一条改为『可选的电气侧扩展参数』。"
+      },
+      {
+        "file": "docs/SCHEMA.md",
+        "type": "modified",
+        "detail": "§2 末尾（§2.1 之前）新增一行引用块：parameters 是开放扩展容器，气缸留空 {}，机械尺寸不记录、由 Agent 按 model 推断（指向 PHASE4 §五）。该文档原本没有 T013 所述表格，此为该条授权的『简化为一句说明』。"
+      },
+      {
+        "file": "HANDOFF-GIVE-CLAUDE.md",
+        "type": "modified",
+        "detail": "『动态显示对应 parameters 字段』一条去掉 cylinder→stroke_mm+bore_mm；executor.parameters 参考表删除 cylinder 行并加说明。"
+      },
+      {
+        "file": "docs/DESIGN-executors-devices.md",
+        "type": "modified",
+        "detail": "旧痛点描述由『每一步各填一遍气缸的参数（行程/缸径/控制模式）』改为『型号与控制模式』；示例 JSON 的 parameters 改为 {}；界面示意图中的『行程15/缸径20』改为『单电控』。"
+      },
+      {
+        "file": "docs/task-sequence.md",
+        "type": "modified",
+        "detail": "验收标准中 cylinder 一行由『缸径(mm)、行程(mm)、控制模式』改为『型号、控制模式（不记缸径/行程等机械尺寸）』。"
+      },
+      {
+        "file": "Charter.md",
+        "type": "modified",
+        "detail": "『元器件选型』原则里的『气缸缸径行程』改为『气缸型号与控制方式』—— 机械尺寸不再作为录入项。"
+      }
+    ]
+  },
+  "verification": {
+    "method": "Playwright-core 1.62 + 本机 Chrome headless 真实驱动页面（非目视、非仅读代码）；自检期间拦截所有非 GET 的 /api/** 请求，确保不改动任何工程数据。",
+    "result": "14/14 通过",
+    "coverage": [
+      "A1 直接调用 buildParamsUI('cylinder') → 预设参数输入框 0 个（改前为 2 个：stroke_mm / bore_mm）",
+      "A2 buildParamsUI('servo') → 仍为 3 个（distance_mm / speed_mms / encoder_ppr），电气字段未被误伤",
+      "A3 未知类型（如「加热器」）→ 回落为自由键值对，parameters 仍是开放容器",
+      "A4 cylinder 分支同样是自由键值对分支，用户可手动加参数",
+      "A5 传入旧数据 { stroke_mm:15, bore_mm:20 } 时仍渲染为两行自由参数且值不丢（兼容性）",
+      "B1/B1b 点击真实节点 node_id=5（其 executors[0].type=cylinder）→ 执行机构卡片正常出现",
+      "B2 数据源本就是气缸的面板上，行程/缸径输入框为 0 个，参数区只剩「参数」标签",
+      "B3 切到「伺服」→ 3 个电气参数框出现；B4 切回「气缸」→ 归 0，控制模式下拉仍在",
+      "C1 控制模式下拉仍提供 单电控 / 双电控",
+      "B5 页面无 JS 运行错误；B6 无任何写库请求（被拦截写请求 = 0）"
+    ],
+    "data_integrity": "自检前后 data/devices.json、data/nodes.json、data/project.json 三个文件 MD5 完全一致；临时自检脚本写在系统临时目录、跑完已删除，工作区无 *.tmp / ef_* 残留。",
+    "code_health": "node --check static/js/editor.js 通过；core/schema.py 语法与导入均正常，EXECUTOR_TYPES 完整。"
+  },
+  "remaining": [
+    "tasks/active/task-phase3-update-executor-detection.md 里还留着旧版 EXECUTOR_PARAM_FIELDS 的代码快照（第 278、467 行）—— 属历史任务书，建议连同其他 9 份已完成任务书一起从 active/ 归档到 done/，不要改写历史记录。",
+    "core/schema.py.bak 是更早版本的备份，仍含旧常量，未做处理（备份文件保持原样）。",
+    "浏览器若缓存了旧 editor.js，需 Ctrl+F5 强刷才能看到气缸参数区的新行为。"
+  ]
+}

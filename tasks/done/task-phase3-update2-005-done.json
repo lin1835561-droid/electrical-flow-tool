@@ -1,0 +1,88 @@
+{
+  "task_id": "task-phase3-update2-005",
+  "title": "T008 语义修正 + T009 下线前置条件字段 + T010 连线引导（用户确认后执行）",
+  "status": "done",
+  "completed_at": "2026-10-07T11:35:00+08:00",
+  "executor": "WorkBuddy",
+  "authorization": "用户明确指示：「1. T7我实际操作点+ 无法进行任何操作。2. t9按照刚才发的做就对了」+ 选项确认「按你说的做，删干净」",
+
+  "changes": [
+    {
+      "id": "T009",
+      "title": "下线 flow.entry_condition 与 flow.entry_devices（批次 B 功能下线）",
+      "scope": {
+        "templates/index.html": "删除 #flow-entry-condition 输入框及其 label；删除 #entry-devices-list / #btn-add-entry-device / #entry-device-type-options datalist 整块",
+        "static/js/editor.js": "切除前置条件器件整块206 行（ENTRY_DEVICE_SIGNAL_TYPES / normalizeEntryDevices / collectEntryDevices / entryRowValue / makeEntryDeviceInput / makeEntryDeviceSignalSelect / buildEntryDeviceRow / renderEntryDevices / onEntryDevicesChanged / addEntryDevice / removeEntryDevice / bindEntryDevices / entryRendering / entryPanelNodeId）；清理 ensureFlow 外的 5 处引用点",
+        "static/css/style.css": "删除 entry-device 相关样式 87 行（#entry-devices-list / .entry-device-row/head/title/del/field/empty / .btn-add-entry-device）"
+      },
+      "backward_compat": "schema.Flow 故意保留 entry_condition / entry_devices 两字段做防御性兼容；editor.js 的 ensureFlow 仍读取并在refreshFlowSection 时原样带回 —— 旧 JSON 里的数据不丢、不回写、不显示。core/node_api.py 完全不碰这两个字段（纯 dict 透传），无需改动后端。",
+      "lines_removed": "JS 206+ 行、 CSS 87 行"
+    },
+    {
+      "id": "T010",
+      "title": "流程控制区引导文案 + 无出线灰态",
+      "implementation": "① 新增 .flow-hint-line「优先用画布节点右侧的 + 手柄建立连线；此处用于快速查看或手动指定当前指向」；② 新增 #flow-not-connected-tip「当前节点还没有出线 —— 点节点右侧的 + 手柄开始连线」，无出线时显示、有出线时隐藏；③ 成功/失败目标标签无出线时加 .flow-target-hint 灰态（斜体+暗灰）。",
+      "out_detection": "与 deriveConnections 同口径（outcomes 优先 + flow.on_success/on_fail_next_step 兜底）",
+      "css_added": ".flow-hint-line / .flow-empty-tip / .flow-target-hint"
+    },
+    {
+      "id": "T008",
+      "title": "operator_action 语义由 DI 改为通讯（HMI 软触发）",
+      "issue": "清单称「已移除 operator_action」不成立——该枚举从未被删过（schema/FUNCTION_NAMES/index.html 下拉/规则表/IO 映射全在）。真正的问题是 FUNCTION_IO 标为 DI / 消耗输入，会让 Phase 4 把它当成一个真实物理输入点去占 PLC DI 通道。",
+      "implementation": "FUNCTION_IO.operator_action = { dir: '通讯', text: 'HMI 软触发 · 不占物理 IO' }；Badge 三档化（DO 橙 / DI 蓝 / 通讯紫，新增 .io-badge-com）；schema.FUNCTION_NAMES['operator_action'] 改「人工操作（通讯）」并更新注释；index.html 下拉文案同步",
+      "note": "other 未加入 FUNCTION_IO，仍走「未指定信号方向（other）」灰态（兜底角色不应被标成 DO）"
+    }
+  ],
+
+  "not_done": [
+    {
+      "id": "T007",
+      "reason": "实测不可复现，用户承诺发截图后再定位",
+      "evidence": "① 读码：editor.js:2761-2771 已有完整 if (connectionMode) 分支，点节点时先判连线模式 → showTypePopup() + return，走不到 selectNode；clearConnectionSelection 首行 if (!selectedConnection) return ② 实测（构造最恶劣场景：先 selectConnection() 使selectedConnection 非空，再 enterConnectionMode()，再真实鼠标点击目标节点）→ #conn-type-popup display:block、pendingTargetId=2、connectionMode 保持 true、状态栏「请选择连线类型：#1 → #2」③ 完整链路走通：点 + 手柄 → 点目标 → 点「成功路径」→ outcomes/flow 落库 + 画布 1 条线；失败路径同样可重复 ④ 属性面板「+ 连接节点」按钮入口亦正常（选中节点2 → 源即2）",
+      "pending": "等用户提供截图或操作步骤后按其路径复现定位"
+    }
+  ],
+
+  "self_check": {
+    "method": "真Chrome（playwright-core + 本机 Chrome headless）端到端，脚本 C:/Users/YFB/AppData/Local/Temp/ef3_t8_check.js",
+    "result": "33/33 PASS",
+    "coverage": [
+      "T009：DOM 已移除 / 流程控制区未被误删 / 成功·失败·超时控件仍在 / 界面文本无残留 / 旧 JSON 含 entry_devices+entry_condition 时界面不显示且页面不报错",
+      "T010：引导条存在且点明「+ 手柄」/ 无出线时灰态 + 提示条显示 / 有出线后灰态取消 + 提示条隐藏 + 显示目标节点",
+      "T008：下拉选项与文案为通讯 / Badge 显示「通讯」且用 io-badge-com / 文案含「不占物理 IO」/ 其他角色 Badge（DO/DI/other 灰态）不受影响",
+      "回归：动作卡片、反馈卡片、actuator_output 反馈区可见（update2-004 Bug4）、画布连线（R8 双读）、连线列表在有/无出线节点上均正确"
+    ],
+    "test_script_issue_fixed": "R-5 原断言在节点 3（无出线）上查 row>0 属脚本选错节点；已改为去真正的源节点验证，并新增 R-6 断言「无出线节点显示空态」"
+  },
+
+  "files_modified": [
+    "templates/index.html",
+    "static/js/editor.js",
+    "static/css/style.css",
+    "core/schema.py"
+  ],
+  "files_created": [],
+
+  "data_safety": {
+    "snapshot": "/tmp/ef3_t_snapshot/",
+    "restored": true,
+    "md5_verified": true,
+    "note": "自检前后 data/{nodes,devices,project}.json md5 逐个一致（devices d7517139… / nodes c34dac03… / project cb8bd08e…）"
+  },
+
+  "backup": "/tmp/ef3_t009_bak/（index.html / editor.js / style.css / schema.py 本轮改动前副本）",
+
+  "not_touched": [
+    "docs/SCHEMA.md、docs/PHASE4-INTEGRATION.md —— 本次为 UI 下线 + 语义标注变更，未改字段增删；文档中 entry_devices / entry_condition 的描述待用户确认是否同步（T009 说明中提到「如果后续再改的话先不改」）",
+    "core/node_api.py —— 后端对 entry_condition/entry_devices 纯透传，无需改动",
+    "批次 B 的完成报告 tasks/done/task-phase3-update2-002-done.json —— 保留历史记录不动"
+  ],
+
+  "git": "未执行。延续多轮惯例「提交由项目所有者完成」。",
+
+  "open_items": [
+    "T007：等用户截图或操作步骤",
+    "docs 是否同步 T009 下线与 T008 通讯语义（等用户决定）",
+    "git 提交（连续多轮未决）"
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "task_id": "phase3-update2-016",
+  "title": "修复：属性面板名称/类型/备注不落库；报警标识框改为常驻 + 下拉候选 + 互指提示；alarm_tag 语义澄清为「参考信息」",
+  "status": "done",
+  "finished_at": "2026-10-12",
+  "trigger": "用户报：①『判断2 / 步骤13 / 复制的取袋气缸下降到位检测报警』改了信息、点『保存项目信息』后 F5 被重置；②复制出来的报警块与原件，导出的 JSON 能不能让下游 Agent 认出两者是同一条报警。",
+  "root_cause": {
+    "问题1": "bindProperties() 里 prop-name / prop-type / prop-notes 三个 handler 只改内存 + render()，整个项目唯一的写盘点是属性面板的「保存」按钮（saveNode）。用户点的是「保存项目信息」（saveProject），它只 PUT /api/project 的项目元信息，与节点无关 → 改名/改类型/改备注一刷新就丢。隔离实例实测复现：改名 F5 后回退 ❌、类型回退 ❌、而 max_retry_count 保留 ✅（它走 debouncedFlowSync 自动落库）。",
+    "问题2": "flow.alarm_tag 的显示条件是 function==='alarm_output' || tag 非空。真实数据里 #9 / #21 都是 function=other + 空 tag → display:none，用户根本填不进去 → 导出 JSON 两处 tag 皆空 → 下游 Agent 只能看到两个相似名字，必然当成两条报警。"
+  },
+  "changes": [
+    "editor.js bindProperties()：name / type / notes 三个 handler 各补 debouncedSync(n.node_id) → 改完自动落库（payload 含 name/type/notes/executors/detections/canvas，不含 flow/outcomes，服务端部分合并不冲其它字段）",
+    "editor.js refreshAlarmSection()：显示条件改为「所有非结构节点常驻」（结构节点 merge/branch/end 不显示）；新增 alarmTagUsage()（工程内 tag → node_id 列表）、refreshAlarmEcho()（互指提示）、datalist 候选回填",
+    "editor.js bindFlowBindings()：报警标识 input 边打边更新互指提示；新增「已用过的 ▾」按钮（mousedown + showPicker，无候选时提示先去手填一个）",
+    "templates/index.html：报警标识区改为 label 加「可选」小标 + input(list=flow-alarm-options) + 「已用过的 ▾」按钮 + datalist + 互指提示行；注释写明『不代表一定要配 DO 输出点』",
+    "static/css/style.css：.alarm-tag-row / #flow-alarm-pick / .opt-tag / .alarm-echo；覆盖 .properties-panel input[type=text] 的 width:100% 与 .properties-panel button 的 width:100%（否则 flex 行里输入框被算成 0 宽、内容整条裁掉）",
+    "core/schema.py：alarm_tag 注释补语义边界（只是同一条报警的参考标签，不代表要有 DO 输出点）",
+    "docs/SCHEMA.md：§2.5 重写（语义边界 + 编辑器露出规则 + 手填/下拉）、速查行、field 注释行、v1.5 变更日志、v1.5 迁移规则",
+    "docs/PHASE4-INTEGRATION.md：§2.5 字段表行、§3.0 速查行、§3.5 重写（去掉『只分配 1 个报警位』，明确 alarm_tag 不参与 IO 推导）"
+  ],
+  "not_changed": [
+    "SCHEMA_VERSION 保持 1.5（无字段增删，仅语义澄清 + UI 行为），因此没有触碰 data/project.json",
+    "real data/：nodes.json / devices.json / project.json 全程 md5 未变"
+  ],
+  "verification": {
+    "method": "隔离实例（5011，config 四个路径常量全指向临时副本 + 落盘路径断言 + TEMPLATES_AUTO_RELOAD）+ 本机 Chrome headless",
+    "result": "23/23 通过",
+    "cases": [
+      "改名/备注自动落库且 F5 后仍在（服务端 + 面板双查）",
+      "类型下拉自动落库：#22 step→end→step，F5 后保持 end",
+      "报警框可见性全表：step/decision 全可见（含 #9 #21 #17），merge 隐藏",
+      "#9 填 ALM_BAG_PICK 落库；#21 填同值后互指提示出现『还有 #9』，#9 反向提示『还有 #21』",
+      "「已用过的 ▾」候选项 = ALM_BAG_PICK，label 标出 #9 / #21",
+      "F5 后两处 tag 仍在；/api/project 导出两处相同 → Agent 可合并",
+      "alarm_tag 未参与 IO 推导（function 仍 other、executors 为空）",
+      "全程无 JS 报错"
+    ],
+    "screenshots": ["screenshots/t019-01-alarm-tag-echo.png", "screenshots/t019-02-panel-autosave.png"]
+  },
+  "user_decisions": {
+    "报警框露出方式": "A —— 所有非结构节点常驻，标「可选」",
+    "下拉候选 + 互指提示": "都加",
+    "补充口径": "用户明确：报警不一定会绑定 DO，有可能只是后期让 Agent 写程序的参考信息 → 已写入 schema 注释与两份文档"
+  }
+}

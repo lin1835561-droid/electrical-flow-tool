@@ -1,0 +1,94 @@
+{
+  "task_id": "phase3-update2-011",
+  "task_alias": "T014",
+  "title": "新增 flow.related_action_id：双向执行机构（气缸伸出/缩回）关联字段",
+  "status": "done",
+  "date": "2026-10-08",
+  "background": "同一个气缸的伸出与缩回是两步，各占一个 actuator_output 节点。Agent 需要知道这两步是『同一器件的正/反向动作』，从而只计 1 个 DO。T014 要求在节点 flow 里加一个可选字段 related_action_id，并在属性面板提供下拉选择。",
+  "key_findings": [
+    "任务书「一、JSON Schema 改动」其实**已经完成**：docs/SCHEMA.md 第 123 行（flow JSON 块）、第 166 行（flow 衔接规则）、第 367 行（v1.3 变更日志，日期正是 2026-10-08）与第 374 行（Agent 判定规则）都已写好 related_action_id；docs/PHASE4-INTEGRATION.md §2.5 字段表也有。**缺的只是代码**——所以 T014 的实质是『让代码追上文档』。",
+    "**后端无需任何改动**：node_api.py 对 flow 走的是 `_NESTED_FIELDS` + `_merge()`（dict 浅合并，无键白名单），executors/detections 才有专门的 `_clean_executor`/`_clean_detection` 收敛函数。因此只要在 schema.Flow 上加字段，POST/PUT/导入三条写路径自动生效。任务书第三条第 3 点提到的 node_api.py `_clean`/`_merge` 改动实为空转。",
+    "**真正会丢数据的地方是前端 `ensureFlow()`**，不是 node_api。该函数每次都按固定键集**重建** flow 对象（源码注释已警告『漏掉哪个键就会在下次刷新面板时把它悄悄丢掉』）。不在这里加字段的话，后端存进去的 related_action_id 会在第一次刷新属性面板时被抹掉。",
+    "旧数据兼容的关键点：`normalizeNodeItems()` 把 flow 原样透传（不做键收敛），`_normalize_node()` 也不碰 flow —— 所以没有该键的旧节点读回来仍然没有该键，不会凭空多出字段；只有被前端写过（PUT）的节点才会带上该键。",
+    "docs/PHASE4-INTEGRATION.md 第 151 行写的『见下方 §3.3』是**断链**——全文档没有 §3.3（§三 从『IO 推导指南』开始）。属 T013 那类文档内部不一致，未擅自改。",
+    "另一个旁证：本轮开始时发现 data/nodes.json 比上一轮（T013 结束时 md5 1d819be1…）多出 #10 / #11 两个节点，说明用户在两轮之间用编辑器继续画了流程图。"
+  ],
+  "changes": {
+    "backend": [
+      {
+        "file": "core/schema.py",
+        "type": "modified",
+        "detail": "Flow 数据类新增 `related_action_id: Optional[int] = None`（附语义注释）。这是唯一的后端改动。node_api.py / transfer_api.py 一行未动。"
+      }
+    ],
+    "frontend": [
+      {
+        "file": "templates/index.html",
+        "type": "modified",
+        "detail": "流程控制区在『失败→下一个节点』之后、『超时』之前新增 `<label>` + `<select id=\"flow-related-action-id\">`（默认唯一选项「无」）+ 一行说明文案。"
+      },
+      {
+        "file": "static/js/editor.js",
+        "type": "modified",
+        "detail": "ensureFlow()：键集补上 related_action_id（未定义 → null）。这是防丢数据的关键改动。"
+      },
+      {
+        "file": "static/js/editor.js",
+        "type": "modified",
+        "detail": "refreshFlowSection()：新增候选渲染。候选 = 画布上 function=actuator_output 且 type 为 step/branch 的节点，排除自身；首项「无」＝null。另加一条兜底：若已存的值不在候选里（对端 function 被改过），额外补一个『#N 名称（当前不适用）』占位选项，避免下拉静默显示成「无」、用户改别的字段时把关联写没。"
+      },
+      {
+        "file": "static/js/editor.js",
+        "type": "modified",
+        "detail": "bindFlowBindings()：新增 change 监听，写回 `c.flow.related_action_id`（空选项 → null）并调用 debouncedFlowSync（500ms 防抖，把 flow+outcomes 一起 PUT）。不做任何级联校验，允许乱选。"
+      },
+      {
+        "file": "static/js/editor.js",
+        "type": "modified",
+        "detail": "cascadeCleanup()：删除节点时，除 on_success/on_fail_next_step 外，一并把指向该节点的 related_action_id 置回 null（悬空 ID 会让 Agent 去查不存在的节点）。任务书未要求，属主动补强，已单独报备。"
+      },
+      {
+        "file": "static/js/editor.js",
+        "type": "modified",
+        "detail": "无改动但需说明：normalizeNodeItems() 原就把 flow 原样透传，旧数据兼容性无需额外处理。"
+      }
+    ],
+    "docs": [
+      {
+        "file": "docs/SCHEMA.md",
+        "type": "no_change",
+        "detail": "已存在（第 123 / 166 / 367 / 374 行），与本次实现逐条对齐，未改。"
+      },
+      {
+        "file": "docs/PHASE4-INTEGRATION.md",
+        "type": "no_change",
+        "detail": "§2.5 字段表已含 related_action_id，未改；但第 151 行的『见下方 §3.3』是断链，待用户裁决是否修。"
+      }
+    ]
+  },
+  "verification": {
+    "method": "Playwright-core + 本机 Chrome headless 真浏览器驱动。**关键：为不再碰用户的实时数据，另起了一个独立 Flask 实例（端口 5001，通过 monkeypatch 把 config.DATA_DIR 指向临时目录），命中同一份静态资源；实时 data/ 全程只读。**",
+    "result": "16/16 通过",
+    "coverage": [
+      "1a/1b/1c 下拉框存在可见；候选恰为「无 + 画布上 actuator_output 的 step/branch 节点（排除自身）」；未关联节点显示「无」",
+      "2a/2b/2c 选值 → change 触发 PUT 且 body.flow.related_action_id 正确；后端 nodes.json 真落盘；同一次 PUT 未破坏 flow 其余键（timeout_ms / on_fail_action / entry_condition 完好）",
+      "2d 其他节点未被牵连（#3 依然没有该键）",
+      "3a 刷新页面后回填正确（下拉读回 #2）",
+      "4a 选「无」→ 落盘为 JSON null（不是 0、不是字符串）",
+      "5a/5b status_feedback 与 merge 节点上也照样显示该控件，且候选口径只由『候选节点自身』决定，与当前节点类型无关",
+      "6a flow 里根本没有该键的旧节点：正常渲染、显示「无」、无 4xx 响应",
+      "7a 对端 function 被改成非 actuator_output 后，已存的值仍保留并显示为『#2 取袋气缸上升（当前不适用）』—— 不静默丢数据",
+      "8a/8b 用 UI 删除被关联的节点后，级联清理生效：#1 的 flow.related_action_id 被置回 null，不留悬空 ID",
+      "9 全程无 JS 运行错误"
+    ],
+    "data_integrity": "隔离实例的数据写在临时目录，实时 data/ 全程只读。**唯一需要报备的一处**：第一轮误在实时实例上做了一次验证，导致 data/nodes.json 的 #5 多出一个 `related_action_id: null`（除此之外逐字段比对，10 个节点、节点数、其他字段完全一致）。该键语义上等于『未关联』，即 SCHEMA 定义的默认值，无功能影响；是否要抹掉由用户裁决。",
+    "cleanup": "隔离服务器已关停（端口 5001 已释放，主服务 5000 仍 200）；临时目录、fixture、自检脚本、日志、备份、pid 全部删除，工作区无残留。",
+    "code_health": "node --check static/js/editor.js 通过；core/schema.py 语法与导入正常，Flow 字段列表含 related_action_id；新建节点默认 flow.related_action_id = null；_merge 浅合并实测可写入；无该键的旧节点读入后不新增键。"
+  },
+  "remaining": [
+    "docs/PHASE4-INTEGRATION.md:151 的交叉引用『见下方 §3.3』是断链（无此小节）—— 待用户决定是否改为指向 §三 / SCHEMA.md。",
+    "progress.md 看板已过时：T011 / T012 / T013 / T014 四项都还是「⏳ 待执行」，实际 T011-T013 早已完成、T014 本次完成。看板自带『最近变更』日志区，是否由我更新待用户指示。",
+    "T015『\"+\" 手柄点击中断 bug』在 progress.md 里标为 🔴 高，尚未处理。",
+    "浏览器若缓存旧 editor.js / index.html，需 Ctrl+F5 强刷才能看到新的「关联动作」下拉。"
+  ]
+}

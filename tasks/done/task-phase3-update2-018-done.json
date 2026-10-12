@@ -1,0 +1,73 @@
+{
+  "task_id": "phase3-update2-018",
+  "title": "右侧属性面板瘦身：删 3 个无用的保存按钮 + 出线列表 → 只留「+ 连接节点」按钮 + 删流程控制两个去向下拉 + 删两段连线教学文案；并修「点画布后焦点留在输入框 → Delete 被吞」",
+  "status": "done",
+  "finished_at": "2026-10-12",
+  "trigger": "用户原话：『右侧信息过多，做这几件事 1. 无需保存选项，填入即保存。2. 你看下还有什么事多余的，一些操作提示？』；随后用户直接给出去留清单：『留 绿色按钮「+ 连接节点」，删除 出线：+连接节点，流程控制：成功下一个节点、失败下一个节点（保留失败动作）还有保存流程上面的两段提示词。因为绿色按钮「+ 连接节点」把成功和失败的链接方式都整完了』",
+  "interpretation": {
+    "留绿色按钮 + 删「出线」": "用户同时写了『留 + 连接节点』和『删除出线』。磁盘上该按钮就在 #connection-section（标题「出线」+ 按钮 + 列表 + hr）内部，两句字面冲突。结合理由『该按钮把成功和失败的链接方式都整完了』，按『保留按钮，删掉「出线」标题、出线列表与 hr』执行 —— 已向用户明确说明此解读，可一句话回退。",
+    "删『保存流程上面的两段提示词』": "指 flow-section 末尾的 .flow-hint-line（「按住 + 手柄拖到目标块松手即可连线…」）与 #flow-not-connected-tip（「当前节点还没有出线…」）。"
+  },
+  "root_cause_of_save_buttons": {
+    "结论": "三个保存按钮全部已无作用，不是『可以删』而是『留着更危险』。",
+    "逐项核对": {
+      "属性面板「保存」(saveNode)": "name/type/notes 已在 v1.5 改为 input→debouncedSync；executors/detections 由卡片 handler 走 debouncedSync 与 syncItemsFromCards；function 走 syncNodeAll。按钮无独有职责。",
+      "「保存流程」(saveFlow)": "flow 全部控件（失败动作 / 超时 / 重试上限 / 报警内容）都是 change/input → debouncedFlowSync。",
+      "顶部「保存项目信息」(saveProject)": "bindProjectInfo 已把三个框绑到 debouncedSaveProject（800ms 静默保存）。该按钮最易被误当成『总保存』，正是 v1.5『改了名刷新就丢』的诱因。"
+    }
+  },
+  "changes": [
+    "templates/index.html：删除三个按钮（.btn-save-proj / .btn-save / .btn-save-flow）",
+    "templates/index.html：#connection-section 只留 <button class=\"btn-add-conn\">；删除 <h4>出线</h4>、#connections-list、<hr>",
+    "templates/index.html：flow-section 删除「成功→下一个节点」label+select+结果小字、flow-fail-section 内删除「失败→下一个节点」label+select+结果小字（保留「失败动作」）",
+    "templates/index.html：删除 .flow-hint-line 与 #flow-not-connected-tip 两段提示",
+    "static/js/editor.js：删除死函数 saveNode()、saveFlow()（grep 确认此前仅被已删按钮的 inline onclick 调用）",
+    "static/js/editor.js：删除死函数 refreshConnectionsList() 及其在 render() 里的调用",
+    "static/js/editor.js：删除死函数 upsertOutcome()（唯二调用点就是被删的两个去向下拉）",
+    "static/js/editor.js：refreshFlowSection() 移除 succEl/failEl 候选填充、结果标签、hasOut 灰态与 flow-not-connected-tip 显隐",
+    "static/js/editor.js：bindFlowBindings() 移除 succEl/failEl 的 element 查找与 change handler（失败动作/超时/重试上限/报警内容全部保留）",
+    "static/js/editor.js【bug 修复】：新增 blurPanelInput()，并在 bindCanvas() 的 svg mousedown 开头调用 —— 把焦点从属性面板输入控件上移开",
+    "static/css/style.css：删除 .btn-save / .btn-save-flow / .project-info-bar .btn-save-proj",
+    "static/css/style.css：删除 #connections-list / .conn-empty / .conn-row / .conn-row-text / .conn-row-del / #connection-section hr",
+    "static/css/style.css：删除 .flow-hint-line / .flow-empty-tip / .flow-target-hint",
+    "未改：SCHEMA_VERSION（无字段增删，保持 1.6）、data/ 下任何 JSON"
+  ],
+  "bug_found_during_verification": {
+    "现象": "在面板输入框里打过字之后，点画布上的连线（状态栏提示『已选中连线』）再按 Delete —— 毫无反应；点节点后按 Delete / Ctrl+D 同样无反应。",
+    "根因": "bindCanvas 的 mousedown 分支为了『不让拖拽变成选文字』调了 evt.preventDefault()，而 preventDefault 会**阻止焦点转移** → 焦点仍留在那个 input 上；bindKeyboard() 第一句就是 `if (tag === 'input' || 'textarea' || 'select') return;`，于是所有快捷键被静默吞掉。",
+    "为什么现在才暴露": "出线列表还在时，删线有列表里每行的『删除』按钮兜底，画布按 Delete 只是备用路径；列表移除后画布删线成为唯一入口，不修就是死路。",
+    "修法": "新增 blurPanelInput()，在 svg mousedown 处理开头（create 拖拽守卫之后）调用，把 activeElement 从 input/textarea/select 上 blur 掉。"
+  },
+  "verification": {
+    "method": "隔离实例（5011，config 四个路径常量全指向临时副本 + 落盘路径断言 + TEMPLATES_AUTO_RELOAD）+ 本机 Chrome headless（playwright-core）",
+    "result": "32/32 通过（首轮 28/32，两轮定位后全绿）",
+    "cases": [
+      "A1-A4：三个保存按钮及 .btn-save* 全部消失；项目信息栏只剩 3 组 label+input",
+      "B1-B5：#connection-section 只剩 1 个子元素（按钮）；『出线』标题/列表/hr 均不存在；按钮可见且文案为「+ 连接节点」",
+      "C1-C9：两个去向下拉已删；失败动作/超时/报警内容保留；两段提示与 .flow-target-hint 不存在；**全页不再出现『手柄』二字**",
+      "D1-D4：无保存按钮下自动落库仍生效 —— 改名称、填报警内容、改失败动作、改项目名，均只等防抖后即从服务端读回新值",
+      "E1-E5：点按钮进入连线模式 → 点目标节点弹类型选择 → 选『成功路径』后 flow.on_success_next_step 与 outcomes 均落库 → 点画布上的线（12px 透明命中区 .connection-hit）可选中 → Delete 后出线被移除并落库",
+      "E4b：点线之后 document.activeElement 已从 INPUT#proj-name 变为 BODY（焦点回归断言）",
+      "F0：点节点后焦点同样离开输入框",
+      "F1-F2：结构节点（merge）仍显示『不承载器件』说明，且连线按钮可用",
+      "F3：全程无 JS 报错"
+    ],
+    "first_round_failures": [
+      "E4/E5 —— 脚本用 .connection（<g>）的包围盒中心当点击点，曲线包围盒中心不在描边上 → 没命中。改用组内 .connection-hit（stroke-width:12 的透明命中区）的 getPointAtLength(mid) + getScreenCTM 换算屏幕坐标后通过。项目本身早有加宽命中区，不是产品缺陷。",
+      "E5 二次失败 —— 确认是真 bug：点线后焦点仍在 INPUT#proj-name，Delete 被键盘处理器吞掉（先手动 blur 即通过 → 根因坐实）。已修 blurPanelInput()。"
+    ],
+    "screenshots": ["screenshots/t021-01-panel-slim.png", "screenshots/t021-02-page-after.png"]
+  },
+  "not_changed": [
+    "data/nodes.json / devices.json / project.json 全程 md5 未变（自检跑在临时副本上）",
+    "连线数据模型不变：仍写 flow.on_success_next_step / on_fail_next_step + outcomes[]；createConnection / removeConnection 未动",
+    "画布上『按住 + 手柄拖拽连线』仍然可用（只是面板里不再有教学文案）",
+    "flowTargetLabel / flowSelectValue 保留 —— 关联动作区仍在用",
+    "data/project.json 里哨兵名 __t_proj__ / __t_eq__ 仍未动（待用户裁决）"
+  ],
+  "still_open": [
+    "用户尚未答复的其余冗余项：关联动作区 label 与标题/副标签三重叠加 + 两行常显长说明；备注框 4 行偏高；『超时（毫秒）』对所有节点常显；复制/删除按钮是否并排一行",
+    "删线现在只能在画布上点线 + Delete（面板无列表）—— 已修焦点 bug 保证可用",
+    "tasks/active/ 历史任务书待归档；git 从未提交"
+  ]
+}

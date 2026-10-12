@@ -1,0 +1,3736 @@
+// 核心编辑器逻辑（phase3-003 建立 / phase3-004 扩展连线）
+// 拖入新建 / 画布内拖动 / 选中 / 删除 / 属性面板保存 / 节点连线，全部通过 AJAX 与 /api/nodes 同步。
+
+// ====== 全局状态 ======
+let nodes = [];            // 画布节点 {node_id, x, y, type, name, notes, outcomes, flow}
+let selectedNodeId = null;
+let nextId = 1;            // 前端临时序号（持久化 ID 由后端生成）
+let dragState = null;      // {kind:'create', type} | {kind:'move', nodeId, offsetX, offsetY, moved}
+let zoom = 1;
+let panX = 0;              // phase3-update2-007：画布平移量（逻辑坐标，缩放前）
+let panY = 0;
+let panState = null;       // 平移拖动中 {startX, startY, panX, panY}
+
+// 连线相关状态（phase3-004）
+let connectionMode = false;      // 是否处于连线模式中（属性面板按钮的备选入口）
+let connectionSourceId = null;   // 连线的源节点 ID
+let pendingTargetId = null;      // 已点击、等待选择类型的目标节点 ID
+let selectedConnection = null;   // {sourceId, actionType} 当前选中的连线
+
+// phase3-update2-006：'+' 手柄改为「按住 → 拉线 → 拖到目标块 → 松手」
+let dragConn = null;             // {sourceId, curX, curY, hoverTargetId} 拖拽连线进行中的状态
+
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 2;
+const ZOOM_STEP = 0.1;
+const SNAP = 20;           // 吸附网格步长
+
+const TYPE_NAMES = { step: "步骤", merge: "汇合", branch: "分支", end: "结束", decision: "判断" };
+const ACTION_NAMES = { on_success: "成功", on_fail: "失败" };
+
+// ====== 工具函数 ======
+function findNode(id) {
+  return nodes.filter(function (n) { return n.node_id === id; })[0] || null;
+}
+
+function snap(v) {
+  return Math.round(v / SNAP) * SNAP;
+}
+
+// ====== 画布坐标（v1.4 的 node.canvas）======
+// 后端那个 canvas 子对象只干一件事：让工程文件记住「节点摆在画布哪儿」，刷新 / 重新打开时
+// 原样还原。它不属于电气契约，下游 Agent 读节点时应忽略（docs/SCHEMA.md §2）。
+// 前端内存里统一用扁平的 n.x / n.y，只在读接口和写接口这两处做一次转换。
+function coordFromCanvas(src, axis) {
+  const c = (src && typeof src.canvas === "object" && src.canvas) ? src.canvas : null;
+  const v = c ? c[axis] : undefined;
+  return (typeof v === "number" && isFinite(v)) ? Math.round(v) : null;
+}
+
+// 反向：把内存里的 x / y 组装成写回后端的 canvas；缺值写 null（= 从未定位过）
+function canvasPayload(n) {
+  const hasX = !!(n && typeof n.x === "number" && isFinite(n.x));
+  const hasY = !!(n && typeof n.y === "number" && isFinite(n.y));
+  return { x: hasX ? Math.round(n.x) : null, y: hasY ? Math.round(n.y) : null };
+}
+
+// 没有坐标的节点（旧数据 / 刚建就关页面 / 坐标非法被后端清成 null）按网格补位。
+// 补位要避开已被占用的格子，否则会跟用户摆好的节点叠在一起。
+const GRID_ORIGIN_X = 80;
+const GRID_ORIGIN_Y = 60;
+const GRID_GAP_X = 220;
+const GRID_GAP_Y = 90;
+const GRID_COLS = 3;
+
+function gridPos(slot) {
+  return {
+    x: GRID_ORIGIN_X + (slot % GRID_COLS) * GRID_GAP_X,
+    y: GRID_ORIGIN_Y + Math.floor(slot / GRID_COLS) * GRID_GAP_Y
+  };
+}
+
+function assignAutoLayout(list) {
+  const used = Object.create(null);
+  // 第一趟：认领已有坐标；两个节点刚好落在同一格时，后到的让位重排
+  list.forEach(function (n) {
+    if (typeof n.x === "number" && typeof n.y === "number") {
+      const key = n.x + "," + n.y;
+      if (!used[key]) { used[key] = true; return; }
+      n.x = null;
+      n.y = null;
+    }
+  });
+  // 第二趟：没坐标的依次往后找第一个空位（网格无限延伸，一定能找到）
+  let slot = 0;
+  list.forEach(function (n) {
+    if (typeof n.x === "number" && typeof n.y === "number") return;
+    let pos = gridPos(slot++);
+    while (used[pos.x + "," + pos.y]) pos = gridPos(slot++);
+    n.x = pos.x;
+    n.y = pos.y;
+    used[pos.x + "," + pos.y] = true;
+  });
+  return list;
+}
+
+// 客户端坐标 → SVG 内容坐标（考虑平移 + 缩放）
+// 屏幕偏移先减去平移量（CSS 像素），再除以缩放倍率 → 逻辑坐标
+function svgPoint(evt) {
+  const svg = document.getElementById("main-svg");
+  const r = svg.getBoundingClientRect();
+  return {
+    x: (evt.clientX - r.left - panX * zoom) / zoom,
+    y: (evt.clientY - r.top - panY * zoom) / zoom
+  };
+}
+
+function nextNodeName(type) {
+  const count = nodes.filter(function (n) { return n.type === type; }).length + 1;
+  return (TYPE_NAMES[type] || type) + count;
+}
+
+let statusMessage = "";
+
+function setStatus(msg) {
+  statusMessage = msg || "";
+  syncStatus();
+}
+
+function syncStatus() {
+  const sel = (selectedNodeId === null || selectedNodeId === undefined) ? "无" : ("#" + selectedNodeId);
+  let text = "选中节点: " + sel + " | 总节点数: " + nodes.length + " | Zoom: " + Math.round(zoom * 100) + "%";
+  if (panX !== 0 || panY !== 0) {
+    text += " | 平移: " + Math.round(panX) + ", " + Math.round(panY);
+  }
+  if (statusMessage) text += "  |  " + statusMessage;
+  const el = document.getElementById("status-bar");
+  if (el) el.textContent = text;
+}
+
+// ====== 轻量提示浮层（T014 重构）======
+// 底部状态栏不适合承载「错误 / 需要你注意」这类信息 —— 它会被下一句状态覆盖掉，
+// 而且位置离视线远。这里补一个几秒后自动消失的浮层，用来做「拒绝操作」和「已生效」的反馈。
+// kind: "error" | "ok" | "info"（默认 info）
+function showToast(msg, kind) {
+  const host = document.getElementById("toast-host");
+  if (!host || !msg) return;
+  const t = document.createElement("div");
+  t.className = "toast toast-" + (kind || "info");
+  t.textContent = msg;
+  host.appendChild(t);
+  // 下一帧再加 show 类，保证 transition 生效（同一帧增删类不会触发过渡）
+  requestAnimationFrame(function () { t.classList.add("toast-show"); });
+  setTimeout(function () {
+    t.classList.remove("toast-show");
+    setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 260);
+  }, 3200);
+}
+
+// phase3-update2-007：视图复位 —— 缩放回 100%、平移归零
+function resetView() {
+  zoom = 1;
+  panX = 0;
+  panY = 0;
+  panState = null;
+  const cont = document.querySelector(".canvas-container");
+  if (cont) { cont.scrollLeft = 0; cont.scrollTop = 0; }
+  applyZoom();
+  setStatus("视图已复位");
+}
+
+// ====== 画布尺寸：按节点范围撑高，让滚轮能原生翻动 ======
+// 早前 CSS 是 height:100%，SVG 被钉死在容器高度上，流程图画长了也出不来滚动条。
+//
+// 【坐标模型】避免 pan 与 scroll 双重偏移，只保留一套真相：
+//   逻辑坐标 --(×zoom，再 +pan)--> 图层内的位置 --(SVG 自身被滚动)--> 屏幕
+// pan 存在**图层 transform** 里，scroll 是浏览器原生滚动，两者不是叠加关系：
+// 图层把内容推到 SVG 内的某个位置，浏览器再把「整个 SVG」在容器里滚动。
+// 所以：拖拽平移 → 改 pan（画面在 SVG 内移动）；滚轮翻页 → 改 scroll（SVG 在容器内滚动）。
+// 作用于不同环节，可并存而不互相换算。
+const CANVAS_PAD = 240;          // 四周留白，避免节点贴着边缘
+
+// 计算 SVG 应有的高度：至少铺满可视区，内容更高时撑开（产生原生滚动条）
+function computeCanvasHeight() {
+  const cont = document.querySelector(".canvas-container");
+  const viewH = cont ? cont.clientHeight : 800;
+
+  let minY = Infinity, maxY = -Infinity;
+  nodes.forEach(function (n) {
+    minY = Math.min(minY, n.y);
+    maxY = Math.max(maxY, n.y + NODE_H);
+  });
+  if (!isFinite(minY)) { minY = 0; maxY = NODE_H; }
+
+  // 逻辑范围 → 屏幕像素范围（叠加 pan 与 zoom）
+  const top = minY * zoom + panY * zoom;
+  const bottom = maxY * zoom + panY * zoom;
+  const contentSpan = bottom - top;
+
+  // 判定「是否溢出」只看内容本身跨度，不把留白算进去：
+  // 否则 6 个节点（跨 140px）加 480px 留白 = 620 > 579，判定为溢出并给出多余滚动条。
+  if (contentSpan <= viewH) return viewH;
+
+  // 内容确实超出可视区 → 撑高到能容纳「内容跨度 + 上下留白」，保证滚动有余量
+  // top 可能为负（pan 把内容推到上方），再补足这段需要能滚动到的距离
+  return Math.max(viewH, contentSpan + CANVAS_PAD * 2 + Math.max(0, -top));
+}
+
+// 写入 SVG 尺寸；宽度固定铺满容器（宽度方向暂不撑开，靠平移/缩放看横向内容）
+function updateCanvasSize() {
+  const svg = document.getElementById("main-svg");
+  if (!svg) return;
+  const cont = document.querySelector(".canvas-container");
+  const viewW = cont ? cont.clientWidth : 1200;
+  svg.style.width = Math.max(viewW, 1) + "px";
+  svg.style.height = computeCanvasHeight() + "px";
+  applyZoom();
+}
+
+// ====== 渲染 ======
+function render() {
+  renderAll(nodes, null, selectedNodeId, selectedConnection);
+  updateCanvasSize();
+  showConnectButton(selectedNodeId);
+  syncStatus();
+  refreshProperties();
+  // phase3-update2-018：refreshConnectionsList() 已删除（出线列表从面板移除）
+  // phase3-update2-006：render() 会重建 nodes-layer 与 drag-layer，
+  // 拖拽进行中必须重画预览线并恢复高亮，否则线会凭空消失
+  if (dragConn) {
+    drawDragLine();
+    const g = dragConn.hoverTargetId !== null
+      ? document.querySelector('#nodes-layer .node[data-node-id="' + dragConn.hoverTargetId + '"]')
+      : null;
+    if (g) g.classList.add("drop-hover");
+  }
+}
+
+// 视图变换：给所有图层统一加 平移+缩放。
+// transform 顺序是 scale 后 translate（从右往左读），
+// 即：逻辑坐标 → 先平移 pan，再按 zoom 缩放 → 屏幕像素。
+// phase3-update2-007：加入平移，实现「流程图长/宽超出视口也能翻看」。
+function applyZoom() {
+  const tf = "translate(" + panX + ", " + panY + ") scale(" + zoom + ")";
+  ["grid-layer", "connections-layer", "drag-layer", "nodes-layer", "selection-layer"].forEach(function (id) {
+    const g = document.getElementById(id);
+    if (g) g.setAttribute("transform", tf);
+  });
+  syncStatus();
+}
+
+// 拖拽中的轻量更新（只挪位置，不重绘全画布）
+function moveNodeVisual(n) {
+  const g = document.querySelector('#nodes-layer .node[data-node-id="' + n.node_id + '"]');
+  if (g) g.setAttribute("transform", "translate(" + n.x + ", " + n.y + ")");
+  const outline = document.querySelector("#selection-layer .selection-outline");
+  if (outline) {
+    outline.setAttribute("x", n.x - 4);
+    outline.setAttribute("y", n.y - 4);
+  }
+  const handle = document.querySelector('#selection-layer .connect-handle[data-node-id="' + n.node_id + '"]');
+  if (handle) {
+    handle.setAttribute("transform", "translate(" + (n.x + NODE_W + 14) + ", " + (n.y + NODE_H / 2) + ")");
+  }
+  redrawConnections(nodes, selectedConnection); // 端点移动 → 连线跟随重算
+}
+
+// ====== 后端同步 ======
+async function loadNodes() {
+  try {
+    const res = await fetch("/api/nodes");
+    const list = await res.json();
+    // 位置来自节点自带的 canvas（v1.4）。旧工程 / 坐标被清过的节点由 assignAutoLayout
+    // 补网格位（会避开已占用的格子），不再是「每次都按索引重排」。
+    nodes = (Array.isArray(list) ? list : []).map(function (n) {
+      // normalizeNodeItems 统一负责 executors[]/detections[] 的取值与旧式单对象兜底
+      // （它定义在本文件后半段，函数声明提升，运行时可用）
+      return normalizeNodeItems(n);
+    });
+    assignAutoLayout(nodes);
+    render();
+    setStatus(nodes.length ? ("已加载 " + nodes.length + " 个节点") : "就绪");
+  } catch (err) {
+    setStatus("加载节点失败：" + err.message);
+  }
+}
+
+async function createNode(type, x, y) {
+  const name = nextNodeName(type);
+  try {
+    const res = await fetch("/api/nodes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name, type: type, canvas: { x: x, y: y } })
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const saved = await res.json();
+    const node = normalizeNodeItems(saved);
+    node.name = node.name || name;
+    node.type = node.type || type;
+    node.x = x;
+    node.y = y;
+    nodes.push(node);
+    selectedNodeId = node.node_id;
+    render();
+    setStatus("已创建节点 #" + node.node_id + "（" + node.name + "）");
+  } catch (err) {
+    setStatus("创建节点失败：" + err.message);
+  }
+}
+
+// ====== 复制节点（v1.5）======
+//
+// 场景：流程里常有「内容一样、只差一个位置」的块（同一个报警、同一组检测动作）。
+// 以前只能拖一个新空块再从头填一遍 —— 用户实际就是这么手抄出 #11 的（名字里还留着「步骤9」）。
+//
+// 复制规则：**出线不带、关联一律清**。
+//   带过来：name（加「副本」后缀）/ type / function / executors / detections / notes，
+//           以及 flow 里的 timeout_ms / on_fail_action / max_retry_count / alarm_tag。
+//   不带：node_id（后端自动分配）、related_action_id（指向原块会形成自环）、
+//         on_success_next_step / on_fail_next_step / outcomes（出线让用户自己连 ——
+//         否则复制出来的两个块会指向同一个目标，流程走向变得难以排查）、canvas（换新位置）。
+function copyNameOf(base) {
+  // "X" → "X（副本）" → "X（副本2）" → …（连点多次不会堆成一串「副本副本」）
+  const m = /^(.*?)（副本(\d*)）$/.exec(base || "");
+  const stem = m ? m[1] : (base || "");
+  const num = m ? (parseInt(m[2], 10) || 1) + 1 : 1;
+  return stem + "（副本" + (num > 1 ? num : "") + "）";
+}
+
+// 复制出来的块摆在原块右边一格；被占了就往下、往右下找，最后兜底走网格
+function freeSlotNear(x, y) {
+  const occupied = Object.create(null);
+  nodes.forEach(function (n) {
+    if (typeof n.x === "number" && typeof n.y === "number") occupied[n.x + "," + n.y] = true;
+  });
+  const tries = [
+    [x + GRID_GAP_X, y],
+    [x, y + GRID_GAP_Y],
+    [x + GRID_GAP_X, y + GRID_GAP_Y],
+    [x - GRID_GAP_X, y + GRID_GAP_Y]
+  ];
+  for (let i = 0; i < tries.length; i++) {
+    if (!occupied[tries[i][0] + "," + tries[i][1]]) return { x: tries[i][0], y: tries[i][1] };
+  }
+  let slot = 0;
+  let pos = gridPos(slot);
+  while (occupied[pos.x + "," + pos.y]) pos = gridPos(++slot);
+  return pos;
+}
+
+// 「复制此块」按钮 / Ctrl+D 共用
+async function copySelectedNode() {
+  const n = findNode(selectedNodeId);
+  if (!n) { setStatus("请先选中一个节点"); return; }
+
+  // 卡片里可能还有没失焦的输入，先收进模型，否则复制出来的是旧值。
+  // 只在卡片确实属于当前节点时收 —— 否则会把上一个节点的卡片内容写进这个节点。
+  if (cardPanelNodeId === n.node_id) {
+    syncItemsFromCards("exec", false);
+    syncItemsFromCards("detect", false);
+  }
+
+  const flow = ensureFlow(n);
+  const pos = freeSlotNear(
+    typeof n.x === "number" ? n.x : GRID_ORIGIN_X,
+    typeof n.y === "number" ? n.y : GRID_ORIGIN_Y
+  );
+
+  const payload = {
+    name: copyNameOf(n.name),
+    type: n.type || "step",
+    notes: n.notes || "",
+    function: n.function || "other",
+    executors: clonePlain(Array.isArray(n.executors) ? n.executors : []),
+    detections: clonePlain(Array.isArray(n.detections) ? n.detections : []),
+    flow: {
+      timeout_ms: flow.timeout_ms,
+      on_fail_action: flow.on_fail_action,
+      max_retry_count: flow.max_retry_count,
+      alarm_tag: flow.alarm_tag
+    },
+    canvas: { x: pos.x, y: pos.y }
+  };
+
+  try {
+    const res = await fetch("/api/nodes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const saved = await res.json();
+    const node = normalizeNodeItems(saved);
+    node.name = node.name || payload.name;
+    node.type = node.type || payload.type;
+    node.x = pos.x;
+    node.y = pos.y;
+    node.outcomes = [];          // 出线一律不复制（双保险：后端默认也是空）
+    nodes.push(node);
+    selectedNodeId = node.node_id;
+    cardPanelNodeId = null;      // 选中变了 → 卡片列表下一轮重建，别让旧卡片跟新节点错配
+    render();
+    setStatus("已复制为 #" + node.node_id + "（" + node.name + "）—— 出线与关联未带过来");
+  } catch (err) {
+    setStatus("复制节点失败：" + err.message);
+  }
+}
+
+let syncTimers = {};
+
+// 拖动结束后 500ms 防抖同步（含画布坐标 —— 拖动是唯一改 x / y 的操作）
+// phase3-update2-003：executors[]/detections[] 是权威字段，必须一起带上。
+// 注意**不能**再回传旧式的 executor/detection 单对象 —— 后端把「只给单对象」理解为
+// 「用这一个替换整个列表」，那样会把多动作数组冲成 1 个或 0 个。
+// 兼容镜像由后端按数组自动维护，前端不写。
+function debouncedSync(nodeId) {
+  clearTimeout(syncTimers[nodeId]);
+  syncTimers[nodeId] = setTimeout(async function () {
+    const n = findNode(nodeId);
+    if (!n) return;
+    try {
+      const res = await fetch("/api/nodes/" + nodeId, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: n.name,
+          type: n.type,
+          notes: n.notes || "",
+          function: n.function || "other",
+          executors: Array.isArray(n.executors) ? n.executors : [],
+          detections: Array.isArray(n.detections) ? n.detections : [],
+          canvas: canvasPayload(n)
+        })
+      });
+      if (res.ok) setStatus("节点 #" + nodeId + " 已同步到服务器");
+    } catch (err) {
+      /* 静默失败，不打断拖拽体验 */
+    }
+  }, 500);
+}
+
+// 一次 PUT 带上该节点的**全部**可写字段（含 flow / outcomes）。
+//
+// 为什么必须合并成一个请求：/api/nodes 的写入是「读整份 nodes.json → 改一条 → 整份覆盖」。
+// 同一节点同时发两个 PUT，不但会互相覆盖（后到的把先到的字段冲回去），
+// 极端情况下两个写操作交错还会把 JSON 文件写坏（尾部残留上一份的长文档片段）。
+// 所以凡是「一次操作同时改到 function/executors 和 flow」的地方，都走这里，
+// 不要去分别调 debouncedSync + debouncedFlowSync。
+function syncNodeAll(nodeId) {
+  clearTimeout(syncTimers[nodeId]);
+  clearTimeout(syncTimers[nodeId + "_flow"]);
+  syncTimers[nodeId] = setTimeout(async function () {
+    const n = findNode(nodeId);
+    if (!n) return;
+    try {
+      const res = await fetch("/api/nodes/" + nodeId, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: n.name,
+          type: n.type,
+          notes: n.notes || "",
+          function: n.function || "other",
+          executors: Array.isArray(n.executors) ? n.executors : [],
+          detections: Array.isArray(n.detections) ? n.detections : [],
+          flow: n.flow || {},
+          outcomes: n.outcomes || [],
+          canvas: canvasPayload(n)
+        })
+      });
+      if (res.ok) setStatus("节点 #" + nodeId + " 已同步到服务器");
+    } catch (err) {
+      /* 静默失败，不打断编辑体验 */
+    }
+  }, 500);
+}
+
+// ====== 选中 / 属性面板 ======
+function selectNode(id) {
+  selectedNodeId = id;
+  if (id !== connectionSourceId) clearConnectionSelection(false);
+  render();
+}
+
+function refreshProperties() {
+  const box = document.getElementById("node-properties");
+  const empty = document.querySelector(".properties-panel .no-selection");
+  const n = findNode(selectedNodeId);
+
+  if (!n) {
+    if (box) box.style.display = "none";
+    if (empty) empty.style.display = "";
+    refreshFlowSection();      // 无选中 → 隐藏「流程控制」
+    refreshSignalSections();   // 无选中 → 隐藏「信号角色 / 执行机构 / 检测元件」
+    return;
+  }
+  if (box) box.style.display = "block";
+  if (empty) empty.style.display = "none";
+
+  const nameEl = document.getElementById("prop-name");
+  const typeEl = document.getElementById("prop-type");
+  const notesEl = document.getElementById("prop-notes");
+  if (nameEl) nameEl.value = n.name || "";
+  if (typeEl) typeEl.value = n.type || "step";
+  if (notesEl) notesEl.value = n.notes || "";
+  refreshFlowSection();
+  refreshSignalSections();
+}
+
+// phase3-update2-018：原「保存」按钮（saveNode）已删除 —— 节点上每个可编辑字段
+// （名称 / 类型 / 备注 / function / 执行机构 / 检测元件 / flow / 报警内容 / 画布坐标）
+// 都是「改了就自动落库」，不再需要手动保存入口。
+
+// 删除按钮 / Delete 键共用
+async function deleteSelectedNode() {
+  const n = findNode(selectedNodeId);
+  if (!n) return;
+  const id = n.node_id;
+  try {
+    const res = await fetch("/api/nodes/" + id, { method: "DELETE" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    nodes = nodes.filter(function (x) { return x.node_id !== id; });
+    selectedNodeId = null;
+    if (connectionSourceId === id) exitConnectionMode(null);
+    // 级联清理：把指向已删节点的出线一并摘掉并回写后端
+    await cascadeCleanup(id);
+    render();
+    setStatus("已删除节点 #" + id);
+  } catch (err) {
+    setStatus("删除失败：" + err.message);
+  }
+}
+
+// 删除节点后，清理其他节点里指向它的 outcomes / flow 引用
+async function cascadeCleanup(removedId) {
+  const affected = nodes.filter(function (n) {
+    const hitOutcome = (n.outcomes || []).some(function (o) { return o && o.target_node === removedId; });
+    const f = n.flow || {};
+    const hitFlow = f.on_success_next_step === removedId
+      || f.on_fail_next_step === removedId
+      || f.related_action_id === removedId;   // T014
+    return hitOutcome || hitFlow;
+  });
+
+  for (let i = 0; i < affected.length; i++) {
+    const n = affected[i];
+    n.outcomes = (n.outcomes || []).filter(function (o) { return !o || o.target_node !== removedId; });
+    if (n.flow && typeof n.flow === "object") {
+      if (n.flow.on_success_next_step === removedId) n.flow.on_success_next_step = null;
+      if (n.flow.on_fail_next_step === removedId) n.flow.on_fail_next_step = null;
+      // T014：被关联的对端节点已删 → 关联失效，置回 null（悬空 ID 比没有更糟：Agent 会拿它去查不存在的节点）
+      if (n.flow.related_action_id === removedId) n.flow.related_action_id = null;
+    }
+    try {
+      await fetch("/api/nodes/" + n.node_id, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ outcomes: n.outcomes, flow: n.flow || {} })
+      });
+    } catch (err) {
+      /* 尽力而为，不阻断删除流程 */
+    }
+  }
+  return affected.length;
+}
+
+// ====== 连线 UI（phase3-004）======
+
+// 在选中节点右侧画一个 "+" 手柄
+// phase3-update2-006：按住手柄即开始拖拽拉线（不再靠点击进入两步连线）
+function showConnectButton(nodeId) {
+  const selLayer = document.getElementById("selection-layer");
+  if (!selLayer) return;
+  if (nodeId === null || nodeId === undefined) return;
+  const n = findNode(nodeId);
+  if (!n) return;
+
+  const g = svgEl("g", {
+    class: "connect-handle",
+    "data-node-id": nodeId,
+    transform: "translate(" + (n.x + NODE_W + 14) + ", " + (n.y + NODE_H / 2) + ")"
+  });
+  g.appendChild(svgEl("circle", { class: "connect-handle-bg", cx: 0, cy: 0, r: 10 }));
+  const t = svgEl("text", { class: "connect-handle-text", x: 0, y: 0, "text-anchor": "middle" });
+  t.textContent = "+";
+  g.appendChild(t);
+  selLayer.appendChild(g);
+}
+
+// ====== phase3-update2-006：拖拽拉线 ======
+
+// 拖拽预览线的起点（源节点右侧中心，与最终连线一致）
+function dragStartPoint(node) {
+  return { x: node.x + NODE_W, y: node.y + NODE_H / 2 };
+}
+
+// 拖拽预览线的终点：悬停到目标节点上时吸附到其入线点，否则就是鼠标当前位置
+function dragEndPoint(state) {
+  const tgt = state.hoverTargetId !== null ? findNode(state.hoverTargetId) : null;
+  if (tgt) return connectionEnd(tgt);
+  return { x: state.curX, y: state.curY };
+}
+
+// 画/更新拖拽中的预览线（虚线，跟随鼠标）
+function drawDragLine() {
+  const layer = document.getElementById("drag-layer");
+  if (!layer || !dragConn) return;
+  const src = findNode(dragConn.sourceId);
+  if (!src) return;
+
+  clearDragLine();
+  const s = dragStartPoint(src);
+  const e = dragEndPoint(dragConn);
+  const dx = Math.max(40, Math.abs(e.x - s.x) * 0.5);
+  const d = "M " + s.x + " " + s.y +
+            " C " + (s.x + dx) + " " + s.y +
+            ", " + (e.x - dx) + " " + e.y +
+            ", " + e.x + " " + e.y;
+
+  const g = svgEl("g", { class: "drag-conn" });
+  // 加宽透明命中区不需要（不可点），只画一条可见虚线
+  g.appendChild(svgEl("path", { class: "drag-conn-path", d: d, fill: "none" }));
+  layer.appendChild(g);
+}
+
+// 清除预览线的图形（只清 DOM，不动 drop-ok / 手柄 dragging 等状态类，
+// 否则 drawDragLine 内部的清理会把刚设好的状态类一起擦掉）
+function clearDragLine() {
+  const layer = document.getElementById("drag-layer");
+  if (!layer) return;
+  while (layer.firstChild) layer.removeChild(layer.firstChild);
+}
+
+// 高亮可放置的目标节点
+function setDropHover(nodeId) {
+  if (dragConn && dragConn.hoverTargetId === nodeId) return;
+  clearDropHover();
+  if (!dragConn) return;
+  dragConn.hoverTargetId = nodeId;
+  const layer = document.getElementById("drag-layer");
+  if (layer) layer.classList.toggle("drop-ok", nodeId !== null);
+  if (nodeId === null || nodeId === undefined) return;
+  const g = document.querySelector('#nodes-layer .node[data-node-id="' + nodeId + '"]');
+  if (g) g.classList.add("drop-hover");
+}
+
+function clearDropHover() {
+  const list = document.querySelectorAll("#nodes-layer .node.drop-hover");
+  for (let i = 0; i < list.length; i++) list[i].classList.remove("drop-hover");
+  if (dragConn) dragConn.hoverTargetId = null;
+}
+
+// 在手柄上按下 → 进入拖拽拉线
+function beginDragConnection(sourceId, evt) {
+  const src = findNode(sourceId);
+  if (!src) { setStatus("请先选中一个节点"); return; }
+
+  // T015：先把上一次可能还挂着的连线态清干净（类型弹窗 / connectionMode / 拖拽残留）。
+  // 否则「选中 A → 拉线到 B → 弹出类型选择」之后，再按住 + 手柄重新拉线时，
+  // 旧弹窗与旧 pendingTargetId 会残留到新流程里，表现为「弹窗指着上一个目标」的错乱。
+  exitConnectionMode(null);
+
+  const p = svgPoint(evt);
+  dragConn = { sourceId: sourceId, curX: p.x, curY: p.y, hoverTargetId: null };
+
+  const svg = document.getElementById("main-svg");
+  if (svg) svg.classList.add("connecting");
+
+  // 手柄按下的视觉反馈
+  const h = document.querySelector('#selection-layer .connect-handle[data-node-id="' + sourceId + '"]');
+  if (h) h.classList.add("dragging");
+
+  // 命中测试：光标下如果是节点（且不是自己），就高亮它
+  updateDragHover(evt);
+  drawDragLine();
+  setStatus("拖到目标块上松手连线（Esc 取消）");
+}
+
+// 拖拽过程中更新悬停目标（用坐标反查，不依赖事件冒泡，稳）
+function updateDragHover(evt) {
+  if (!dragConn) return;
+  const svg = document.getElementById("main-svg");
+  if (!svg) return;
+  const pt = svgPoint(evt);
+  dragConn.curX = pt.x;
+  dragConn.curY = pt.y;
+
+  const el = document.elementFromPoint(evt.clientX, evt.clientY);
+  const nodeEl = el && el.closest ? el.closest(".node") : null;
+  if (!nodeEl) { setDropHover(null); drawDragLine(); return; }
+  const id = Number(nodeEl.getAttribute("data-node-id"));
+  if (id === dragConn.sourceId) { setDropHover(null); drawDragLine(); return; } // 不能连自己
+  setDropHover(id);
+  drawDragLine();
+}
+
+// 松手：落在节点上 → 弹类型选择；否则取消
+function finishDragConnection(evt) {
+  if (!dragConn) return;
+  const sourceId = dragConn.sourceId;
+  const targetId = dragConn.hoverTargetId;
+
+  // 先算命中，再清理（清理会清空 dragConn）
+  let hitId = null;
+  const el = evt ? document.elementFromPoint(evt.clientX, evt.clientY) : null;
+  const nodeEl = el && el.closest ? el.closest(".node") : null;
+  if (nodeEl) {
+    const id = Number(nodeEl.getAttribute("data-node-id"));
+    if (id !== sourceId) hitId = id;
+  }
+
+  endDragConnection();
+  if (hitId === null) {
+    // T015：松手落在空处 → 整条连线操作作废。
+    // 这里必须走 exitConnectionMode，否则连接态与类型弹窗会留成「关不掉」的状态。
+    exitConnectionMode("已取消连线（松手处不是目标节点）");
+    return;
+  }
+
+  connectionMode = true;
+  connectionSourceId = sourceId;
+  pendingTargetId = hitId;
+  const svg = document.getElementById("main-svg");
+  if (svg) svg.classList.add("connecting");
+  showTypePopup(evt.clientX, evt.clientY);
+  setStatus("请选择连线类型：#" + sourceId + " → #" + hitId);
+}
+
+// 结束拖拽并清理所有临时状态（不动 connectionMode 那套）
+function endDragConnection() {
+  clearDragLine();
+  clearDropHover();
+  const layer = document.getElementById("drag-layer");
+  if (layer) layer.classList.remove("drop-ok");
+  const h = document.querySelector("#selection-layer .connect-handle.dragging");
+  if (h) h.classList.remove("dragging");
+  dragConn = null;
+}
+
+// 进入连线模式（属性面板按钮 startConnect 与节点 "+" 手柄都走这里）
+function enterConnectionMode(sourceId) {
+  const src = findNode(sourceId);
+  if (!src) { setStatus("请先选中一个节点"); return; }
+  connectionMode = true;
+  connectionSourceId = sourceId;
+  pendingTargetId = null;
+  const svg = document.getElementById("main-svg");
+  if (svg) svg.classList.add("connecting");
+  setStatus("连线模式：请点击目标节点（点空白处取消）");
+}
+
+function exitConnectionMode(msg) {
+  connectionMode = false;
+  connectionSourceId = null;
+  pendingTargetId = null;
+  const svg = document.getElementById("main-svg");
+  if (svg) svg.classList.remove("connecting");
+  // phase3-update2-006：退出时一并清掉拖拽残留，避免线/高亮变成关不掉的黑狗皮膏药
+  endDragConnection();
+  hideTypePopup();
+  if (msg) setStatus(msg);
+}
+
+// 属性面板「+ 连接节点」按钮入口（index.html 内联 onclick 调用）
+function startConnect() {
+  if (selectedNodeId === null || selectedNodeId === undefined) {
+    setStatus("请先选中一个节点");
+    return;
+  }
+  enterConnectionMode(selectedNodeId);
+}
+
+// phase3-update2-006：弹窗默认显示在鼠标「上方」，不再压住指针；
+// 靠近视口上/右边缘时自动翻转，保证完整可见
+function showTypePopup(clientX, clientY) {
+  const el = document.getElementById("conn-type-popup");
+  if (!el) return;
+  el.style.display = "block";
+  // 先量一次尺寸（此时已 block，能拿到真实宽高）
+  const w = el.offsetWidth || 132;
+  const h = el.offsetHeight || 101;
+  const GAP = 14;
+
+  let left = clientX - w / 2;          // 水平居中于鼠标
+  let top = clientY - h - GAP;         // 默认放在鼠标上方
+
+  if (top < 8) top = clientY + GAP;    // 上方放不下 → 翻到下方
+  if (left < 8) left = 8;
+  if (left + w > window.innerWidth - 8) left = Math.max(8, window.innerWidth - w - 8);
+
+  el.style.left = Math.round(left) + "px";
+  el.style.top = Math.round(top) + "px";
+}
+
+function hideTypePopup() {
+  const el = document.getElementById("conn-type-popup");
+  if (el) el.style.display = "none";
+}
+
+// 弹出框中选了「成功路径 / 失败路径」
+function chooseConnectionType(actionType) {
+  const fromId = connectionSourceId;
+  const toId = pendingTargetId;
+  hideTypePopup();
+  exitConnectionMode(null);
+  if (fromId === null || fromId === undefined || toId === null || toId === undefined) return;
+  createConnection(fromId, toId, actionType);
+}
+
+// 创建连线：写本节点 outcomes + flow，再 PUT 落库
+async function createConnection(fromId, toId, actionType) {
+  if (fromId === toId) { setStatus("不能连接到自身"); return false; }
+  const src = findNode(fromId);
+  const tgt = findNode(toId);
+  if (!src || !tgt) { setStatus("连线失败：节点不存在"); return false; }
+
+  if (!Array.isArray(src.outcomes)) src.outcomes = [];
+  const entry = src.outcomes.filter(function (o) { return o && o.action_type === actionType; })[0];
+  // phase3-update2-006：同一动作类型已存在连线时按「覆盖」处理，并如实告知
+  let overwrote = false;
+  if (entry) {
+    overwrote = true;
+    entry.target_node = toId;
+  } else {
+    src.outcomes.push({ condition: "", target_node: toId, action_type: actionType });
+  }
+
+  if (!src.flow || typeof src.flow !== "object") src.flow = {};
+  if (actionType === "on_success") src.flow.on_success_next_step = toId;
+  if (actionType === "on_fail") src.flow.on_fail_next_step = toId;
+
+  try {
+    const res = await fetch("/api/nodes/" + fromId, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ outcomes: src.outcomes, flow: src.flow })
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const saved = await res.json();
+    src.outcomes = Array.isArray(saved.outcomes) ? saved.outcomes : src.outcomes;
+    src.flow = (saved.flow && typeof saved.flow === "object") ? saved.flow : src.flow;
+    render();
+    setStatus((overwrote ? "已覆盖原有" : "已建立") + (ACTION_NAMES[actionType] || actionType) + "路径：#" + fromId + " → #" + toId);
+    return true;
+  } catch (err) {
+    setStatus("连线保存失败：" + err.message);
+    return false;
+  }
+}
+
+// 移除某条出线（属性面板「出线管理」里的删除按钮 / 选中连线后按 Delete）
+async function removeConnection(nodeId, actionType) {
+  const n = findNode(nodeId);
+  if (!n) return false;
+  n.outcomes = (n.outcomes || []).filter(function (o) { return !o || o.action_type !== actionType; });
+  if (n.flow && typeof n.flow === "object") {
+    if (actionType === "on_success") n.flow.on_success_next_step = null;
+    if (actionType === "on_fail") n.flow.on_fail_next_step = null;
+  }
+  clearConnectionSelection(false);
+  try {
+    const res = await fetch("/api/nodes/" + nodeId, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ outcomes: n.outcomes, flow: n.flow || {} })
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const saved = await res.json();
+    n.outcomes = Array.isArray(saved.outcomes) ? saved.outcomes : n.outcomes;
+    n.flow = (saved.flow && typeof saved.flow === "object") ? saved.flow : n.flow;
+    render();
+    setStatus("已删除连线：#" + nodeId + " 的" + (ACTION_NAMES[actionType] || actionType) + "路径");
+    return true;
+  } catch (err) {
+    setStatus("删除连线失败：" + err.message);
+    return false;
+  }
+}
+
+function selectConnection(sourceId, actionType) {
+  selectedConnection = { sourceId: sourceId, actionType: actionType };
+  render();
+  setStatus("已选中连线：#" + sourceId + " 的" + (ACTION_NAMES[actionType] || actionType) + "路径（按 Delete 删除）");
+}
+
+function clearConnectionSelection(doRender) {
+  if (!selectedConnection) return;
+  selectedConnection = null;
+  if (doRender !== false) render();
+}
+
+// phase3-update2-018：原「属性面板出线列表」（refreshConnectionsList）已删除。
+// 面板里的出线清单与画布上的连线重复，用户要求去掉 —— 现在：
+//   连线 → 面板「+ 连接节点」按钮（或画布上按住 '+' 拖拽）
+//   看线 → 直接看画布
+//   删线 → 点画布上那条线（selectConnection）→ 按 Delete（见 bindKeyboard）
+// removeConnection() 本身保留：画布删线与级联清理都还在用它。
+
+// ====== 失败处理面板（phase3-005）======
+
+// 失败动作取值必须与 core/schema.py 的 FAIL_ACTIONS 常量保持一致
+const FAIL_ACTIONS = ["alarm_stop", "alarm_pause", "retry", "ignore", "rollback"];
+const FAIL_ACTION_NAMES = {
+  alarm_stop: "报警停止",
+  alarm_pause: "报警暂停",
+  retry: "重试",
+  ignore: "忽略",
+  rollback: "回滚"
+};
+const FLOW_TIMEOUT_DEFAULT = 5000;
+
+// 取节点的 flow；缺失或不完整时补齐为 schema.Flow 的默认结构
+// 注意：这里重建的键集必须覆盖 schema.Flow 的**全部**字段，
+// 漏掉哪个键就会在下次刷新面板时把它悄悄丢掉
+// phase3-update2-005 T009：已移除 entry_condition / entry_devices（前置条件改由连线拓扑推导）；
+// 为兼容旧 JSON，这里仍读取这两个键并原样带回，但不再渲染到界面、也不会新写入。
+function ensureFlow(n) {
+  if (!n) return null;
+  const f = (n.flow && typeof n.flow === "object") ? n.flow : {};
+  n.flow = {
+    entry_condition: typeof f.entry_condition === "string" ? f.entry_condition : "",
+    entry_devices: Array.isArray(f.entry_devices) ? f.entry_devices : [],
+    on_success_next_step: (f.on_success_next_step === undefined) ? null : f.on_success_next_step,
+    on_fail_action: FAIL_ACTIONS.indexOf(f.on_fail_action) >= 0 ? f.on_fail_action : "alarm_stop",
+    on_fail_next_step: (f.on_fail_next_step === undefined) ? null : f.on_fail_next_step,
+    timeout_ms: (typeof f.timeout_ms === "number" && f.timeout_ms > 0) ? f.timeout_ms : FLOW_TIMEOUT_DEFAULT,
+    // T014：双向动作关联。必须列在这里 —— 本函数是「重建键集」，漏一个键就会在下次刷新面板时把它丢掉。
+    related_action_id: (f.related_action_id === undefined) ? null : f.related_action_id,
+    // v1.4：decision 重试上限。同样必须列入，否则面板一刷新就被抹掉。
+    // 只接受正整数，其余（null / 空 / 非数字）一律归 null = 不限次。
+    max_retry_count: (typeof f.max_retry_count === "number" && isFinite(f.max_retry_count) && f.max_retry_count > 0)
+      ? Math.round(f.max_retry_count) : null,
+    // v1.5：报警标识（同一个报警由多个节点触发时，这几处填同一个值）。
+    // 同样必须列入「重建键集」，否则面板一刷新就把用户填的标识抹掉。
+    alarm_tag: typeof f.alarm_tag === "string" ? f.alarm_tag : ""
+  };
+  return n.flow;
+}
+
+function makeOption(text, value) {
+  const opt = document.createElement("option");
+  opt.value = value;
+  opt.textContent = text;
+  return opt;
+}
+
+// 目标 id → 展示文本；目标已不存在时明确标出（级联清理兜底）
+function flowTargetLabel(targetId) {
+  if (targetId === null || targetId === undefined) return "";
+  const t = findNode(targetId);
+  return "#" + targetId + (t ? (" " + (t.name || "")) : " (已失效)");
+}
+
+// 选中下拉框的目标值；候选里没有该节点时回落到空选项
+function flowSelectValue(selectEl, targetId) {
+  if (!selectEl) return;
+  const raw = (targetId === null || targetId === undefined) ? "" : String(targetId);
+  selectEl.value = raw;
+  if (selectEl.value !== raw) selectEl.value = "";
+}
+
+// 节点选中/取消选中时，刷新「流程控制」区域的全部字段与候选节点
+function refreshFlowSection() {
+  const section = document.getElementById("flow-section");
+  if (!section) return;
+
+  const n = findNode(selectedNodeId);
+  if (!n) {
+    section.style.display = "none";
+    return;
+  }
+  section.style.display = "block";
+
+  const flow = ensureFlow(n);
+
+  const actionEl = document.getElementById("flow-fail-action");
+  const timeoutEl = document.getElementById("flow-timeout-ms");
+  const retrySec = document.getElementById("flow-retry-section");
+  const retryEl = document.getElementById("flow-max-retry");
+
+  // phase3-update2-018：原先这里还要渲染「成功→下一个节点 / 失败→下一个节点」两个下拉
+  // （candidates 列表 + 结果标签 + 灰态提示）。去向现在一律由连线决定（面板「+ 连接节点」
+  // 或画布 '+' 拖拽），这三个控件连同候选列表与提示文案一起删除。
+  // 数据不变：仍写在 flow.on_success_next_step / on_fail_next_step + outcomes[]。
+
+  if (actionEl) actionEl.value = flow.on_fail_action;
+  if (timeoutEl) timeoutEl.value = flow.timeout_ms;
+
+  // v1.4：重试上限只对 decision 节点有意义 —— 其它类型整块隐藏，避免误填。
+  // 只藏 UI、不动数据：类型切回 decision 时原值还在。
+  const isDecision = n.type === "decision";
+  if (retrySec) retrySec.style.display = isDecision ? "block" : "none";
+  if (retryEl) retryEl.value = (flow.max_retry_count === null || flow.max_retry_count === undefined)
+    ? "" : String(flow.max_retry_count);
+
+  refreshAlarmSection(n, flow);
+}
+
+// v1.5：报警标识区（跨节点的「同一个报警」约定）。
+//
+// 为什么要有它：一个报警常常在多个节点触发（取袋失败、放袋失败都归同一条）。
+// 光靠 node_id 和相似的名字，下游 Agent 无法判断这是同一条还是两条，
+// 只能按节点数各做一套。填同一个标识 = 明确告诉 Agent「这几处是同一条」。
+//
+// ⚠️ 语义边界（用户 2026-10-12 明确）：**它只是「同一条报警」的参考标签，
+// 不代表这个节点一定要有 DO 输出点**。报警有时只是给下游 Agent 写程序时的参考信息，
+// 是否分配报警位 / 报警输出由实际配置（信号角色 + 器件库）决定，alarm_tag 不作为依据。
+//
+// 露出规则（2026-10-12 改）：**所有非结构节点常驻一行**，标「可选」；结构节点（汇合/分支/结束）不显示。
+// 旧规则是「信号角色 = 报警指示(DO) 或已填过值才显示」—— 实测在真实数据上直接失效：
+// #9 / #21 这类报警块的信号角色是 other、标识又是空的，框被藏住 → 用户根本填不进去。
+// 又因为「同一个报警」多半是**手填**出来的（不一定靠复制带过来），
+// 所以不能按拓扑或角色动态显隐 —— 那会让用户在某些块上找不到这个格子。
+
+// 一条报警的「内容」：优先取已填的报警内容（存在 flow.alarm_tag）；
+// 没填、但标了「报警提示（无 DO）」角色的节点，用**节点名**兜底。
+//
+// 为什么要有兜底：候选池的货源如果只有「手填过的内容」，那第一个报警块不填，
+// 后面的块下拉就永远是空的（实测就是这样 —— #9 没填，用户在下拉里选不到任何东西）。
+// 加上兜底后，「标上角色」这一步本身 = 把这条报警登记进候选池，
+// 后一个同报警的块打开下拉就有东西可选。
+function alarmContentOf(x) {
+  if (!x) return "";
+  const t = (x.flow && typeof x.flow.alarm_tag === "string") ? x.flow.alarm_tag.trim() : "";
+  if (t) return t;
+  if ((x.function || "other") === "alarm_notice") return (x.name || "").trim();
+  return "";
+}
+
+// 工程里出现过的报警内容 → { 内容: [node_id, ...] }（用于下拉候选 + 互指提示）
+function alarmTagUsage() {
+  const map = Object.create(null);
+  nodes.forEach(function (x) {
+    const t = alarmContentOf(x);
+    if (!t) return;
+    (map[t] || (map[t] = [])).push(x.node_id);
+  });
+  return map;
+}
+
+function refreshAlarmSection(n, flow) {
+  const sec = el("flow-alarm-section");
+  if (!sec) return;
+  const rule = n ? sectionRuleFor(n) : null;
+  showEl(sec, !!n && !rule.structure);
+
+  const f = flow && typeof flow === "object" ? flow : (n ? ensureFlow(n) : null);
+  const tag = (f && typeof f.alarm_tag === "string") ? f.alarm_tag : "";
+  const inp = el("flow-alarm-tag");
+  // 值没变就不碰 DOM —— 否则用户正在输入时会被重设 value 打断光标位置
+  if (inp && inp.value !== tag) inp.value = tag;
+
+  // 下拉候选 = 工程里已经用过的标识（避免手打错字，把一条报警拆成两条）
+  const dl = el("flow-alarm-options");
+  if (dl) {
+    const usage = alarmTagUsage();
+    dl.innerHTML = "";
+    Object.keys(usage).sort().forEach(function (t) {
+      const o = document.createElement("option");
+      o.value = t;
+      o.label = "#" + usage[t].join(" / #");
+      dl.appendChild(o);
+    });
+  }
+  refreshAlarmEcho(n, tag);
+}
+
+// 互指提示：这个标识还被哪些块用着 —— 让用户一眼确认「两处真的对上了」
+function refreshAlarmEcho(n, tag) {
+  const echo = el("flow-alarm-echo");
+  if (!echo) return;
+  // 用「有效报警内容」比对：标了角色但没手填的块，拿节点名参与比较
+  const cur = n ? alarmContentOf(n) : String(tag || "").trim();
+  if (!n || !cur) { echo.textContent = ""; showEl(echo, false); return; }
+  const ids = (alarmTagUsage()[cur] || []).filter(function (id) { return id !== n.node_id; });
+  if (!ids.length) {
+    echo.className = "alarm-echo";
+    echo.textContent = "这句话目前只有本块在用。要让别的块算同一条报警，在那里填一样的内容，或点「已用过的 ▾」直接选它。";
+  } else {
+    echo.className = "alarm-echo alarm-echo-ok";
+    echo.textContent = "还有 " + ids.map(function (id) { return "#" + id; }).join("、")
+      + " 也是同一条报警 → Agent 会把它们合并，不会当成两条。";
+  }
+  showEl(echo, true);
+}
+
+// ====== 关联动作：双向气缸的录入入口（T014 重构）======
+//
+// 场景：一个双电控气缸有「伸出 / 缩回」两个动作，各占一个流程节点，但只共用一个 DO 输出。
+// 以前 related_action_id 埋在「流程控制」区最底下，用户填完一堆字段很容易忘记回头关联。
+// 现在把它提到「信号角色」之上当第 1 层入口：选一下「这一步是哪个动作的反向」，
+// function 与 executors 就自动长出来。
+//
+// 数据格式不变，仍写 flow.related_action_id（schema v1.3），导出 JSON 与旧版完全一致。
+
+function firstExecOf(node) {
+  return (node && Array.isArray(node.executors) && node.executors.length) ? node.executors[0] : null;
+}
+
+// v1.5：可关联的执行器类型 —— 必须与 core/schema.py 的 RELATED_ACTION_TYPES 一致。
+// 气缸（伸出↔缩回）与阀（吸盘吸住↔复位破真空）都是「一个 DO 管两个方向」，
+// 反向只是把 DO 断开、不额外占输出点，才谈得上关联；伺服 / 输送机这类
+// 正反是两次独立输出，不属于此列。
+const RELATED_ACTION_TYPES = ["cylinder", "valve"];
+
+// 该节点的首个执行器是否属于「可关联」类型
+function firstExecIsLinkable(node) {
+  const e = firstExecOf(node);
+  return !!e && RELATED_ACTION_TYPES.indexOf(e.type) >= 0;
+}
+
+// 下拉项里的类型小标签：气缸 / 阀 / 不支持
+function relatedActionTypeTag(node) {
+  const e = firstExecOf(node);
+  if (!e || !e.type) return "未填类型";
+  return RELATED_ACTION_TYPES.indexOf(e.type) >= 0
+    ? (EXECUTOR_TYPE_NAMES[e.type] || e.type)
+    : "不支持";
+}
+
+// 一行文字描述某个执行机构，用于覆盖确认弹窗里做左右对比
+function describeExec(e) {
+  if (!e) return "（空）";
+  const parts = [executorTypeText(e.type) || e.type || "未填类型"];
+  if (e.device_id) parts.push("器件 " + e.device_id);
+  if (e.model) parts.push(e.model);
+  if (e.control_mode) parts.push(e.control_mode);
+  return parts.join(" · ");
+}
+
+// 候选：画布上所有 step/branch 节点（排除自身）。
+// 气缸 / 阀执行器排前面 —— 可关联的双向动作绝大多数就是这两类，先把最可能的递到眼前。
+// 刻意不做类型过滤：选到不支持的器件由 applyRelatedAction 拒绝并弹提示，
+// 比「列表里压根没有它」更容易让用户明白自己选错了什么。
+function relatedActionCandidates(selfId) {
+  return nodes.filter(function (x) {
+    return x.node_id !== selfId && (x.type === "step" || x.type === "branch");
+  }).sort(function (a, b) {
+    const ca = firstExecIsLinkable(a) ? 0 : 1;
+    const cb = firstExecIsLinkable(b) ? 0 : 1;
+    if (ca !== cb) return ca - cb;
+    return a.node_id - b.node_id;
+  });
+}
+
+// 下拉候选 + 回填。是否显示整块由 refreshSignalSections 统一决定。
+function refreshRelatedActionSection() {
+  const sel = document.getElementById("related-action-select");
+  if (!sel) return;
+  const n = findNode(selectedNodeId);
+  if (!n) return;   // 无选中 → 整块被 refreshSignalSections 隐藏
+
+  const flow = ensureFlow(n);
+  const cands = relatedActionCandidates(n.node_id);
+
+  sel.innerHTML = "";
+  sel.appendChild(makeOption("无", ""));
+  cands.forEach(function (c) {
+    sel.appendChild(makeOption("#" + c.node_id + " " + (c.name || "") + "（" + relatedActionTypeTag(c) + "）", String(c.node_id)));
+  });
+  // 已存的值不在候选里（对端被删 / 被改成结构节点）→ 补占位项。
+  // 不补的话下拉会静默显示成「无」，用户随手改别的字段就把关联写没了。
+  const cur = flow.related_action_id;
+  const missing = (cur !== null && cur !== undefined)
+    && !cands.some(function (c) { return c.node_id === cur; });
+  if (missing) sel.appendChild(makeOption(flowTargetLabel(cur) + "（当前不适用）", String(cur)));
+  flowSelectValue(sel, flow.related_action_id);
+
+  refreshRelatedActionHint(n);
+}
+
+// 说明文案：未关联时讲用法；已关联时换成「跟谁配对 + 配套检测自己配」
+function refreshRelatedActionHint(n) {
+  const hint = document.getElementById("related-action-hint");
+  if (!hint) return;
+  const cur = n && n.flow ? n.flow.related_action_id : null;
+
+  if (cur === null || cur === undefined) {
+    hint.className = "related-action-hint";
+    hint.textContent = "选一个气缸 / 阀动作 → 本节点自动设为「执行动作（DO）」，并带过同一个器件的类型 / 型号 / 控制方式。";
+    return;
+  }
+  const ref = findNode(cur);
+  hint.className = "related-action-hint hint-notice";
+  hint.textContent = "已关联 " + flowTargetLabel(cur) + "：两者是同一器件的双向动作，共用一个 DO。"
+    + (ref ? "" : "对端节点已不存在，建议重新选择或清空。")
+    + " 配套检测元件请按实际配置，不会自动复制。";
+}
+
+// 选中一个关联节点 → 写关联 + 自动生成 function / executors。
+// 返回 true 表示已生效；false 表示被拒绝（下拉需要回滚）。
+function applyRelatedAction(n, refId) {
+  const ref = findNode(refId);
+  if (!ref) { showToast("关联失败：节点 #" + refId + " 不存在", "error"); return false; }
+
+  const refExec = firstExecOf(ref);
+  if (!refExec || RELATED_ACTION_TYPES.indexOf(refExec.type) < 0) {
+    showToast("只能关联气缸 / 阀动作：#" + refId + " " + (ref.name || "") + " 不是这两类节点。", "error");
+    return false;
+  }
+
+  // 先把用户正在卡片里输入的内容收进模型，否则会被下面的赋值直接盖掉
+  syncItemsFromCards("exec", false);
+
+  const curExec = firstExecOf(n);
+  const conflict = curExec && (
+       (curExec.type && curExec.type !== refExec.type)
+    || (curExec.device_id && curExec.device_id !== refExec.device_id)
+    || (curExec.model && curExec.model !== refExec.model)
+    || (curExec.control_mode && curExec.control_mode !== refExec.control_mode)
+  );
+  if (conflict) {
+    const msg = "本节点已有的器件数据与 #" + refId + " 不一致：\n\n"
+      + "　本节点：" + describeExec(curExec) + "\n"
+      + "　#" + refId + "：" + describeExec(refExec) + "\n\n"
+      + "有关联节点，是否使用其属性？\n"
+      + "（点「取消」将保持本节点现有数据，且不会建立关联）";
+    if (!window.confirm(msg)) return false;
+  }
+
+  // 1) 写关联
+  const f = ensureFlow(n);
+  f.related_action_id = refId;
+
+  // 2) 自动设信号角色
+  n.function = "actuator_output";
+
+  // 3) 复制同一器件的属性。device_id 必须带 —— 不带的话 BOM 会把同一个气缸算成两个器件。
+  if (!Array.isArray(n.executors)) n.executors = [];
+  if (!n.executors.length) n.executors.push(normalizeExecutorItem({}));
+  const tgt = n.executors[0];
+  tgt.type = refExec.type;
+  tgt.model = refExec.model || "";
+  tgt.control_mode = refExec.control_mode || "";
+  tgt.device_id = refExec.device_id || "";
+  tgt.parameters = clonePlain(refExec.parameters);
+
+  // 4) 强制重建卡片：直接改模型而不重建 DOM 的话，DOM 还是旧值，
+  //    下一次 collectExecutors 会把新值又覆盖回去。
+  cardPanelNodeId = null;
+  refreshSignalSections();
+  // 一次请求把 function / executors / flow 一起写下去（不能拆成两个 PUT，见 syncNodeAll 注释）
+  syncNodeAll(n.node_id);
+  setStatus("已关联 #" + refId + "：信号角色与执行机构已自动带过来");
+  showToast("已关联 #" + refId + " " + (ref.name || "") + "，本节点已同步为同一器件的反向动作。", "ok");
+  return true;
+}
+
+// 解除关联（选回「无」）→ 确认后清空。
+// 只摘关联指针，不动已填的 executors / function —— 用户可能打算改成自己手录。
+function clearRelatedAction(n) {
+  const f = ensureFlow(n);
+  const cur = f.related_action_id;
+  if (cur === null || cur === undefined) return true;
+
+  const ok = window.confirm(
+    "解除与 " + flowTargetLabel(cur) + " 的关联？\n\n"
+    + "只会清掉这条关联（flow.related_action_id）。\n"
+    + "本节点已填的信号角色与执行机构会保留，之后按手录处理。"
+  );
+  if (!ok) return false;
+
+  f.related_action_id = null;
+  syncNodeAll(n.node_id);
+  setStatus("已解除关联，改为手录");
+  showToast("已解除关联，信号角色与执行机构已保留。", "info");
+  return true;
+}
+
+// 关联下拉 → 写回模型 → 同步。回填（refresh*）与监听注册分开，
+// 否则每次 render() 都会往同一个 DOM 上重复挂监听，导致 PUT 被重复触发。
+function bindRelatedAction() {
+  const sel = document.getElementById("related-action-select");
+  if (!sel) return;
+
+  sel.addEventListener("change", function () {
+    const n = findNode(selectedNodeId);
+    if (!n) return;
+    const picked = sel.value;
+
+    if (picked === "") {
+      clearRelatedAction(n);          // 取消 → 回滚由下面统一重渲染处理
+      refreshRelatedActionSection();
+      return;
+    }
+
+    applyRelatedAction(n, Number(picked));
+    refreshRelatedActionSection();    // 成功回填新值；失败则把下拉拨回真实值
+  });
+}
+
+// phase3-update2-018：原 upsertOutcome()（面板下拉选目标时同步 outcomes）已删除。
+// 它的两个调用点就是被移除的「成功/失败→下一个节点」下拉；现在 outcomes 只由
+// createConnection()（画布连线 / 「+ 连接节点」按钮）与 removeConnection() 维护。
+
+// 500ms 防抖：把 flow（及随之变化的 outcomes）同步到后端
+function debouncedFlowSync(nodeId) {
+  clearTimeout(syncTimers[nodeId + "_flow"]);
+  syncTimers[nodeId + "_flow"] = setTimeout(async function () {
+    const n = findNode(nodeId);
+    if (!n || !n.flow) return;
+    try {
+      const res = await fetch("/api/nodes/" + nodeId, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ flow: n.flow, outcomes: n.outcomes || [] })
+      });
+      if (res.ok) setStatus("节点 #" + nodeId + " 的流程已自动保存");
+    } catch (err) {
+      /* 静默失败，不打断编辑体验 */
+    }
+  }, 500);
+}
+
+// phase3-update2-018：原「保存流程」按钮（saveFlow）已删除 ——
+// 流程控制区每个控件都是 change/input 即 debouncedFlowSync，按钮纯属重复入口。
+
+// 流程控制各控件 → 写回选中节点 → 防抖同步后端
+function bindFlowBindings() {
+  const section = document.getElementById("flow-section");
+  if (!section) return;
+
+  // phase3-update2-005 T009：entryEl（进入条件）已移除
+  // phase3-update2-018：succEl / failEl（成功·失败→下一个节点）与其结果标签已移除，
+  // 去向统一由连线写入（createConnection 直接改 flow.on_*_next_step + outcomes）。
+  const actionEl = document.getElementById("flow-fail-action");
+  const timeoutEl = document.getElementById("flow-timeout-ms");
+  const retryEl = document.getElementById("flow-max-retry");
+
+  // 取当前选中节点的 flow（顺带补齐默认值）
+  function currentFlow() {
+    const n = findNode(selectedNodeId);
+    if (!n) return null;
+    return { node: n, flow: ensureFlow(n) };
+  }
+
+  if (actionEl) actionEl.addEventListener("change", function () {
+    const c = currentFlow();
+    if (!c) return;
+    c.flow.on_fail_action = FAIL_ACTIONS.indexOf(actionEl.value) >= 0 ? actionEl.value : "alarm_stop";
+    debouncedFlowSync(c.node.node_id);
+  });
+
+  // T014 重构：关联动作下拉已挪到「信号角色」上方的 #related-action-section，
+  // 由 refreshRelatedActionSection() / bindRelatedAction() 单独负责（含自动填充）。
+
+  if (timeoutEl) {
+    timeoutEl.addEventListener("input", function () {
+      const c = currentFlow();
+      if (!c) return;
+      const v = parseInt(timeoutEl.value, 10);
+      if (isNaN(v) || v <= 0) return; // 非法中间态：等失焦后再归一
+      c.flow.timeout_ms = v;
+      debouncedFlowSync(c.node.node_id);
+    });
+    timeoutEl.addEventListener("blur", function () {
+      const n = findNode(selectedNodeId);
+      if (!n) return;
+      const v = parseInt(timeoutEl.value, 10);
+      if (isNaN(v) || v <= 0) timeoutEl.value = ensureFlow(n).timeout_ms;
+    });
+  }
+
+  // v1.4：decision 重试上限。空 → null（不限次）；非法中间态等失焦后再归一。
+  if (retryEl) {
+    retryEl.addEventListener("input", function () {
+      const c = currentFlow();
+      if (!c) return;
+      if (retryEl.value.trim() === "") {   // 清空 = 不限次
+        c.flow.max_retry_count = null;
+        debouncedFlowSync(c.node.node_id);
+        return;
+      }
+      const v = parseInt(retryEl.value, 10);
+      if (isNaN(v) || v <= 0) return;      // 中间态（如刚敲下 "-"）：等失焦归一
+      c.flow.max_retry_count = v;
+      debouncedFlowSync(c.node.node_id);
+    });
+    retryEl.addEventListener("blur", function () {
+      const n = findNode(selectedNodeId);
+      if (!n) return;
+      const v = ensureFlow(n).max_retry_count;
+      retryEl.value = (v === null || v === undefined) ? "" : String(v);
+    });
+  }
+
+  // v1.5：报警标识。自由文本（可手填），输入即写进模型、走 flow 的整体防抖同步。
+  // 首尾空格无意义（标识是给 Agent 做等值比较的），模型里一律存 trim 后的值。
+  const alarmEl = document.getElementById("flow-alarm-tag");
+  if (alarmEl) {
+    alarmEl.addEventListener("input", function () {
+      const c = currentFlow();
+      if (!c) return;
+      c.flow.alarm_tag = alarmEl.value.trim();
+      refreshAlarmEcho(c.node, c.flow.alarm_tag);   // 边打边更新「还有谁也用了这个标识」
+      debouncedFlowSync(c.node.node_id);
+    });
+    alarmEl.addEventListener("blur", function () {
+      const n = findNode(selectedNodeId);
+      if (!n) return;
+      const v = ensureFlow(n).alarm_tag;
+      if (alarmEl.value !== v) alarmEl.value = v;   // 归一输入框显示，与模型保持一致
+      refreshAlarmSection(n, n.flow);
+    });
+  }
+
+  // 「已用过的 ▾」：把工程里出现过的标识列出来供直接选。
+  // 用 mousedown + preventDefault —— click 会让输入框先失焦，候选列表就弹不出来了。
+  const alarmPick = document.getElementById("flow-alarm-pick");
+  if (alarmPick) {
+    alarmPick.addEventListener("mousedown", function (evt) {
+      evt.preventDefault();
+      const inp = document.getElementById("flow-alarm-tag");
+      if (!inp) return;
+      const usage = alarmTagUsage();
+      if (!Object.keys(usage).length) {
+        setStatus("还没有任何节点填过报警标识 —— 先手填一个，之后这里就能直接选。");
+        inp.focus();
+        return;
+      }
+      inp.value = "";                     // 清空才能让 datalist 把所有已用过的标识都列出来
+      if (typeof inp.showPicker === "function") {
+        try { inp.showPicker(); return; } catch (e) { /* 不支持则退回聚焦 */ }
+      }
+      inp.focus();
+    });
+  }
+}
+
+// ====== BOM 物料清单（phase3-006；数据来源 phase3-update2-003 换成器件库）======
+//
+// 数据来源变了。以前是「遍历节点取 executor，再按型号去重」—— 一个气缸跨三步就抄三遍参数，
+// 型号没填时还会被当成三个器件。现在：
+//   ① 器件库 /api/devices —— 每条记录就是一个物理器件，quantity 直接是数量，不靠去重猜
+//   ② 节点内联器件 —— executors[]/detections[] 里 device_id 为空但有内容的条目（没进库的一次性器件）
+// 隐藏配套件（空开 / 接触器 / 变压器 / 转换开关 / 保险丝 / 继电器 / 端子）本来就不在这里，
+// 由 Agent 按训练数据自动补（见 docs/PHASE4-INTEGRATION.md §4.1）。
+
+// 执行器类型中文名，键与 core/schema.py 的 EXECUTOR_TYPES 一一对应
+const EXECUTOR_TYPE_NAMES = {
+  cylinder: "气缸",
+  servo: "伺服",
+  conveyor: "输送机",
+  valve: "阀",
+  indicator: "指示灯",
+  emergency_stop: "急停",
+  other: "其他"
+};
+
+// BOM 分组：顺序即展示顺序
+const BOM_GROUPS = [
+  { key: "field", title: "现场器件", hint: "参与流程的器件（来自器件库）" },
+  { key: "system", title: "系统设备", hint: "HMI / PLC 这类不画进流程的设备（来自器件库）" },
+  { key: "inline", title: "节点内联器件（未登记入库）", hint: "直接填在节点上、没有进器件库的器件" }
+];
+
+let bomNodes = [];    // 最近一次从 /api/nodes 拉到的节点
+let bomDevices = [];  // 最近一次从 /api/devices 拉到的器件库
+let bomRows = [];     // 最近一次渲染出的 BOM 明细行（导出 CSV 用）
+
+function executorTypeText(t) {
+  if (!t) return "";
+  return EXECUTOR_TYPE_NAMES[t] || t;
+}
+
+// parameters 展平为「键:值, 键:值」
+function paramSpecs(params) {
+  const p = (params && typeof params === "object") ? params : {};
+  return Object.keys(p).map(function (k) {
+    return (PARAM_KEY_LABELS[k] || k) + ":" + p[k];
+  }).join(", ");
+}
+
+// 器件库条目 → 规格描述（参数 + 控制模式 + 信号 + 备注）
+function deviceSpecs(dev) {
+  const parts = [];
+  const ps = paramSpecs(dev.parameters);
+  if (ps) parts.push(ps);
+  if (dev.control_mode) parts.push("控制:" + dev.control_mode);
+  if (dev.signal_alias) parts.push("别名:" + dev.signal_alias);
+  if (dev.signal_type) parts.push("信号:" + dev.signal_type);
+  if (dev.notes) parts.push(dev.notes);
+  return parts.join(", ");
+}
+
+// 器件库条目 → BOM 行
+function bomRowFromDevice(dev) {
+  const q = (typeof dev.quantity === "number" && dev.quantity > 0) ? dev.quantity : 1;
+  return {
+    group: dev.category === "system" ? "system" : "field",
+    name: dev.name || dev.device_id,
+    type: executorTypeText(dev.type) || dev.type || "未指定",
+    model: dev.model || "",
+    specs: deviceSpecs(dev),
+    count: q
+  };
+}
+
+function inlineExecHasContent(e) {
+  const p = (e && e.parameters && typeof e.parameters === "object") ? e.parameters : {};
+  return !!(
+    String((e && e.type) || "").trim() ||
+    String((e && e.model) || "").trim() ||
+    String((e && e.control_mode) || "").trim() ||
+    Object.keys(p).length
+  );
+}
+
+function inlineDetectHasContent(d) {
+  return !!(
+    String((d && d.type) || "").trim() ||
+    String((d && d.part_model) || "").trim() ||
+    String((d && d.signal_alias) || "").trim() ||
+    String((d && d.signal_type) || "").trim()
+  );
+}
+
+// 节点里的内联器件（没有 device_id 的）→ BOM 行
+function bomRowsFromInline(node) {
+  const out = [];
+  const label = node.name || ("#" + node.node_id);
+
+  (node.executors || []).forEach(function (e, i) {
+    if (e && e.device_id) return;          // 引用了器件库 → 由器件库那条负责，不重复计
+    if (!inlineExecHasContent(e)) return;
+    const specs = [];
+    const ps = paramSpecs(e.parameters);
+    if (ps) specs.push(ps);
+    if (e.control_mode) specs.push("控制:" + e.control_mode);
+    out.push({
+      group: "inline",
+      name: label + " · 动作" + (i + 1),
+      type: executorTypeText(e.type) || e.type || "未指定",
+      model: e.model || "",
+      specs: specs.join(", "),
+      count: 1
+    });
+  });
+
+  (node.detections || []).forEach(function (d, i) {
+    if (d && d.device_id) return;
+    if (!inlineDetectHasContent(d)) return;
+    const specs = [];
+    if (d.signal_alias) specs.push("别名:" + d.signal_alias);
+    if (d.signal_type) specs.push("信号:" + d.signal_type);
+    out.push({
+      group: "inline",
+      name: label + " · 反馈" + (i + 1),
+      type: d.type || "未指定",
+      model: d.part_model || "",
+      specs: specs.join(", "),
+      count: 1
+    });
+  });
+
+  return out;
+}
+
+// 渲染 BOM 表格：分组标题行（含小计）+ 明细行
+function renderBomTable() {
+  const tbody = document.getElementById("bom-tbody");
+  const summaryEl = document.getElementById("bom-summary");
+  if (!tbody) return;
+
+  tbody.innerHTML = "";
+  bomRows = [];
+
+  const all = bomDevices.map(bomRowFromDevice).concat(
+    bomNodes.reduce(function (acc, n) { return acc.concat(bomRowsFromInline(n)); }, [])
+  );
+
+  if (!all.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.className = "bom-empty";
+    td.colSpan = 6;
+    td.textContent = "还没有可汇总的器件：请先在「器件库」登记，或直接在节点上填写器件";
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+
+  let seq = 0;
+  BOM_GROUPS.forEach(function (g) {
+    const groupRows = all.filter(function (r) { return r.group === g.key; });
+    if (!groupRows.length) return;
+
+    const pieces = groupRows.reduce(function (s, r) { return s + r.count; }, 0);
+    const headTr = document.createElement("tr");
+    headTr.className = "bom-group-row";
+    const headTd = document.createElement("td");
+    headTd.colSpan = 6;
+    headTd.textContent = g.title + "　小计：" + groupRows.length + " 条 / " + pieces + " 件";
+    headTr.appendChild(headTd);
+    tbody.appendChild(headTr);
+
+    groupRows.forEach(function (r) {
+      seq += 1;
+      const row = { seq: seq, name: r.name, type: r.type, model: r.model, specs: r.specs, count: r.count };
+      bomRows.push(row);
+
+      const tr = document.createElement("tr");
+      tr.className = "bom-row";
+      [String(row.seq), row.name, row.type, row.model, row.specs, String(row.count)].forEach(function (text, i) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        if (i === 0 || i === 5) td.className = "bom-num";
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+  });
+
+  if (summaryEl) {
+    const pieces = all.reduce(function (s, r) { return s + r.count; }, 0);
+    summaryEl.textContent = "器件库：" + bomDevices.length + " 条　明细：" + bomRows.length +
+      " 行　合计：" + pieces + " 件　（隐藏配套件由 Agent 补）";
+  }
+}
+
+// 拉取最新节点 + 器件库并重绘（打开面板 / 点「刷新」都走这里）
+async function loadBomData() {
+  const summaryEl = document.getElementById("bom-summary");
+  const tbody = document.getElementById("bom-tbody");
+  if (summaryEl) summaryEl.textContent = "正在加载…";
+  // 先清掉上一次的表格：数据以本次请求为准，避免旧结果被当成最新数据
+  if (tbody) tbody.innerHTML = "";
+  bomRows = [];
+  try {
+    const res = await fetch("/api/nodes", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const list = await res.json();
+    bomNodes = (Array.isArray(list) ? list : []).map(normalizeNodeItems);
+
+    const dres = await fetch("/api/devices", { cache: "no-store" });
+    if (!dres.ok) throw new Error("HTTP " + dres.status);
+    const dlist = await dres.json();
+    bomDevices = (Array.isArray(dlist) ? dlist : []).map(normalizeDevice);
+
+    renderBomTable();
+  } catch (err) {
+    bomNodes = [];
+    bomDevices = [];
+    renderBomTable();
+    if (summaryEl) summaryEl.textContent = "加载失败：" + err.message;
+  }
+}
+
+// 顶部「BOM 物料清单」按钮（index.html 内联 onclick 调用）
+async function openBom() {
+  const panel = document.getElementById("bom-panel");
+  if (!panel) return;
+  panel.style.display = "flex";
+  await loadBomData();
+}
+
+function refreshBom() {
+  loadBomData();
+}
+
+function closeBom() {
+  const panel = document.getElementById("bom-panel");
+  if (panel) panel.style.display = "none";
+}
+
+function isBomOpen() {
+  const panel = document.getElementById("bom-panel");
+  return !!(panel && panel.style.display === "flex");
+}
+
+function bomTimestamp() {
+  const d = new Date();
+  function p(v) { return (v < 10 ? "0" : "") + v; }
+  return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "_" +
+    p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+}
+
+// CSV 单元格：含逗号/引号/换行时加引号包裹，内部引号翻倍
+function bomCsvCell(v) {
+  const s = (v === null || v === undefined) ? "" : String(v);
+  if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+
+// 导出 CSV：UTF-8 with BOM（Excel 打开中文不乱码），浏览器原生 download
+function exportBomCsv() {
+  if (!bomRows.length) {
+    setStatus("BOM 为空，无可导出的内容");
+    return;
+  }
+  const lines = [["序号", "名称", "类型", "型号", "规格", "数量"].map(bomCsvCell).join(",")];
+  bomRows.forEach(function (r) {
+    lines.push([r.seq, r.name, r.type, r.model, r.specs, r.count].map(bomCsvCell).join(","));
+  });
+
+  const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "BOM_" + bomTimestamp() + ".csv";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(function () { URL.revokeObjectURL(url); }, 0);
+  setStatus("已导出 BOM：" + a.download + "（" + bomRows.length + " 条）");
+}
+
+// T011：导出完整流程 JSON
+// 从服务器拉最新状态（一次拿全，避免分别取时数据不同步），组装后触发浏览器下载。
+// phase3-update2-009：另存为 —— 优先弹系统「另存为」对话框（用户可自选文件夹），
+// 浏览器不支持时退回普通下载。
+//
+// 关键顺序：showSaveFilePicker() 必须在"用户点击"的同一轮里调用。
+// 一旦先 await fetch 再弹框，浏览器会认为这不再是用户操作，直接抛 SecurityError。
+// 所以流程是：点击 → 先弹框选路径 → 再取数据 → 写进去。
+async function exportProjectJSON() {
+  const suggested = exportFilename(currentProjectMeta());
+
+  let handle = null;
+  if (typeof window.showSaveFilePicker === "function") {
+    try {
+      handle = await window.showSaveFilePicker({
+        suggestedName: suggested,
+        types: [{ description: "流程图工程文件", accept: { "application/json": [".json"] } }]
+      });
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        setStatus("已取消另存为");
+        return;
+      }
+      handle = null; // 其它异常 → 退回浏览器下载
+    }
+  }
+
+  let output;
+  try {
+    const res = await fetch("/api/project", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const project = await res.json();
+
+    output = {
+      schema_version: project.schema_version || "1.1",
+      project: project.project || {},
+      devices: Array.isArray(project.devices) ? project.devices : [],
+      nodes: Array.isArray(project.nodes) ? project.nodes : []
+    };
+  } catch (err) {
+    setStatus("另存为失败：无法读取项目数据（" + err.message + "）");
+    return;
+  }
+
+  const text = JSON.stringify(output, null, 2);
+  const filename = exportFilename(output.project);
+
+  if (handle) {
+    try {
+      const writable = await handle.createWritable();
+      await writable.write(new Blob([text], { type: "application/json" }));
+      await writable.close();
+      setStatus("已另存为：" + handle.name + "（节点 " + output.nodes.length + " / 器件 " + output.devices.length + "）");
+      return;
+    } catch (err) {
+      setStatus("写文件失败：" + err.message + "，已改用浏览器下载");
+    }
+  }
+
+  const blob = new Blob([text], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(function () { URL.revokeObjectURL(url); }, 0);
+  setStatus("已导出：" + filename + "（节点 " + output.nodes.length + " / 器件 " + output.devices.length + "）");
+}
+
+// 前端当前的项目名 / 设备名（用于生成「另存为」的默认文件名）
+function currentProjectMeta() {
+  return {
+    name: inputValue("proj-name"),
+    equipment_name: inputValue("proj-equipment")
+  };
+}
+
+// 「打开…」：触发隐藏的文件选择器
+function openProjectFile() {
+  const inp = document.getElementById("file-open");
+  if (!inp) return;
+  inp.value = ""; // 清空，允许连续打开同一个文件
+  inp.click();
+}
+
+// 「打开…」选中文件后：整体覆盖当前工程（覆盖前服务器会自动快照一份）
+async function onOpenFileChosen(evt) {
+  const input = evt.target;
+  const file = input.files && input.files[0];
+  if (!file) return;
+
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch (err) {
+    setStatus("打开失败：" + file.name + " 不是合法的 JSON 文件");
+    return;
+  }
+  if (!data || typeof data !== "object" || !Array.isArray(data.nodes)) {
+    setStatus("打开失败：" + file.name + " 结构不对（缺少 nodes 数组）");
+    return;
+  }
+
+  const nodeCount = data.nodes.length;
+  const devCount = Array.isArray(data.devices) ? data.devices.length : 0;
+  const ok = window.confirm(
+    "打开「" + file.name + "」会用文件里的内容整体替换当前工程。\n\n" +
+    "文件内容：节点 " + nodeCount + " 个、器件 " + devCount + " 个\n" +
+    "当前工程：节点 " + nodes.length + " 个\n\n" +
+    "当前工程会先自动备份一份（data/backups/），确定继续吗？"
+  );
+  if (!ok) {
+    setStatus("已取消打开");
+    return;
+  }
+
+  try {
+    const res = await fetch("/api/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    });
+    const result = await res.json();
+    if (!res.ok) throw new Error(result.error || ("HTTP " + res.status));
+
+    await loadProjectInfo();
+    await loadNodes();
+    if (typeof loadDevices === "function") await loadDevices();
+    render();
+    setStatus("已打开：" + file.name + "（节点 " + nodeCount + " / 器件 " + devCount + "）"
+      + (result.backup ? "，原工程已备份为 " + result.backup : ""));
+  } catch (err) {
+    setStatus("打开失败：" + err.message);
+  }
+}
+
+// 绑定「打开…」的文件选择器
+function bindFileOpen() {
+  const inp = document.getElementById("file-open");
+  if (inp) inp.addEventListener("change", onOpenFileChosen);
+}
+
+// 拼导出文件名：项目名_设备名_流程图.json
+// 逐段裁剪：跳过空字段（避免出现 "名称__流程图.json" 这种双下划线），
+// 并把 Windows 文件名非法字符替换成下划线（否则下载会被系统拒绝或改名）。
+function exportFilename(project) {
+  const clean = function (s) {
+    return String(s == null ? "" : s)
+      .replace(/[\\/:*?"<>|]/g, "_")
+      .replace(/\s+/g, " ")
+      .trim();
+  };
+  const parts = [clean(project.name), clean(project.equipment_name)].filter(function (p) { return p; });
+  if (!parts.length) parts.push("未命名");
+  parts.push("流程图");
+  return parts.join("_") + ".json";
+}
+
+function bindBom() {
+  const panel = document.getElementById("bom-panel");
+  if (!panel) return;
+  // 点击遮罩空白处关闭（点对话框内部不关闭）
+  panel.addEventListener("mousedown", function (evt) {
+    if (evt.target === panel) closeBom();
+  });
+  const refreshBtn = document.getElementById("btn-bom-refresh");
+  if (refreshBtn) refreshBtn.addEventListener("mousedown", function (evt) { evt.preventDefault(); });
+}
+
+// ====== 信号角色 / 器件卡片列表 / 器件库（phase3-update2-003）======
+//
+// 数据落点：
+//   node.function      信号角色（固定枚举，DO/DI 的判定依据）
+//   node.executors[]   执行动作列表 —— 一个节点可以有多个并行动作（「吸真空 + 加热」）
+//   node.detections[]  反馈回路列表 —— 与执行侧对称
+//   /api/devices       器件库，节点用 device_id 引用它
+//
+// 兼容：node.executor / node.detection 是**后端维护的镜像**（= 数组首元素），前端不读也不写。
+// 引用器件库的条目，字段仍会写进节点 JSON（由器件库解析后填入）—— 让节点自足、
+// 也让只认 v1.0 结构的旧解析器仍能读到 executor.type。
+
+// ---------------------------------------------------------------- 常量
+
+// 执行器类型候选：[值, 显示文本]。CUSTOM_TYPE_VALUE 是 UI 哨兵，不写进数据。
+const EXECUTOR_TYPE_OPTIONS = [
+  ["", "（未选择）"],
+  ["cylinder", "气缸"],
+  ["servo", "伺服"],
+  ["conveyor", "输送机"],
+  ["valve", "阀"],
+  ["indicator", "指示灯"],
+  ["emergency_stop", "急停"],
+  ["温控表", "温控表"],
+  ["气压表", "气压表"],
+  ["光电传感器", "光电传感器"],
+  ["其他", "其他（自定义）"]
+];
+
+const DETECTION_TYPE_OPTIONS = [
+  ["", "（未选择）"],
+  ["磁性开关", "磁性开关"],
+  ["光电传感器", "光电传感器"],
+  ["接近开关", "接近开关"],
+  ["压力开关", "压力开关"],
+  ["温度传感器", "温度传感器"],
+  ["其他", "其他（自定义）"]
+];
+
+const CONTROL_MODE_OPTIONS = [
+  ["", "（不适用）"],
+  ["单电控", "单电控"],
+  ["双电控", "双电控"],
+  ["脉冲控制", "脉冲控制"],
+  ["继电器输出", "继电器输出"],
+  ["其他", "其他"]
+];
+
+const DETECTION_SIGNAL_TYPE_OPTIONS = [
+  ["", "（不限）"],
+  ["DI常开", "DI 常开"],
+  ["DI常闭", "DI 常闭"],
+  ["AI模拟量", "AI 模拟量"],
+  ["DI脉冲", "DI 脉冲"],
+  ["其他", "其他"]
+];
+
+const DEVICE_CATEGORY_OPTIONS = [
+  ["field", "现场器件"],
+  ["system", "系统设备"]
+];
+const DEVICE_CATEGORY_NAMES = { field: "现场器件", system: "系统设备" };
+
+// 「其他（自定义）」在 select 中的取值：只是 UI 哨兵，不写进数据（自由文本才算真实类型）
+const CUSTOM_TYPE_VALUE = "其他";
+
+// executor.parameters 按类型的参考字段（与 docs/SCHEMA.md 一致，非强制）
+// 只列电气侧字段。机械尺寸一律不预设 —— 气缸只填 model + control_mode，
+// 缸径/行程等由 Agent 按型号去 parts.db 查（见 PHASE4-INTEGRATION.md §五）。
+// 气缸刻意不在表内：走「自由键值对」分支，parameters 仍是开放容器。
+const EXECUTOR_PARAM_FIELDS = {
+  servo: ["distance_mm", "speed_mms", "encoder_ppr"],
+  conveyor: ["speed_mms", "width_mm"],
+  valve: ["port_count", "voltage"],
+  indicator: ["color", "voltage"],
+  emergency_stop: ["contacts", "wiring"]
+};
+
+// 需要展示「控制模式」的执行器类型
+const CONTROL_MODE_TYPES = ["cylinder", "servo", "valve"];
+
+// 自定义类型登记的 localStorage key（带项目前缀，避免与其他页面互相污染）
+const STORE_KEY_EXEC_TYPES = "efl.customExecutorTypes";
+const STORE_KEY_DETECT_TYPES = "efl.customDetectionTypes";
+
+// 参数键 → 中文标签。stroke_mm / bore_mm 仅为**兼容旧数据回显**保留
+// （T013 后不再预设输入框；老工程文件里若已有这两个键，summary 仍显示中文名而非裸键）。
+const PARAM_KEY_LABELS = {
+  stroke_mm: "行程(mm)", bore_mm: "缸径(mm)",
+  distance_mm: "距离(mm)", speed_mms: "速度(mm/s)", encoder_ppr: "分辨率(ppr)",
+  width_mm: "宽度(mm)", port_count: "位数", voltage: "电压",
+  color: "颜色", contacts: "触点数", wiring: "接线方式"
+};
+
+/* ---------------- 按角色筛选录入区（phase3-update2-001） ----------------
+ * 各信号角色「推荐」显示哪些录入区。仅 type==="step" 时生效。
+ *   exec   = 执行机构区    detect = 检测元件区
+ *   simple = 检测元件简化版（隐藏「信号别名」行）
+ * 注意：这只是「推荐值」，实际显示还要 OR 上「该区已有数据」——见 sectionRuleFor()。
+ */
+// phase3-update2-004：actuator_output 放开 detect —— 大多数执行动作都带配套反馈
+//（如「气缸伸出 → 伸出到位检测」），只给 DO 会让配套 DI 无处可填。
+// 注意：这会让 actuator_output 与 other 的规则完全一致，规则表只剩 safety_input 一个特例。
+const FUNCTION_SECTION_RULES = {
+  actuator_output: { exec: true,  detect: true,  simple: false },
+  status_feedback: { exec: false, detect: true,  simple: false },
+  safety_input:    { exec: false, detect: true,  simple: true  },
+  operator_action: { exec: false, detect: false, simple: false },
+  alarm_output:    { exec: true,  detect: false, simple: false },
+  // v1.6：报警提示 —— 纯参考信息，不配器件（与「人工操作（通讯）」同款干净版式）。
+  // 它隐含「不占物理 IO」，所以不露执行机构区，免得让人以为要接灯/蜂鸣器。
+  alarm_notice:    { exec: false, detect: false, simple: false },
+  other:           { exec: true,  detect: true,  simple: false }
+};
+
+// 纯流程结构节点：只描述流程走向，不承载物理器件
+const STRUCTURE_NODE_TYPES = ["merge", "branch", "end"];
+
+// function → IO 方向（依据 docs/PHASE4-INTEGRATION.md §2.4）
+// phase3-update2-005 T008：operator_action 从「DI / 消耗输入」改为「通讯 / HMI 软触发」。
+// 原标注会让 Phase 4 把它当成一个真实的物理输入点去占PLC DI 通道，
+// 但 HMI 按钮走的是通讯，不占物理 IO。三档：DO / DI / 通讯。
+const FUNCTION_IO = {
+  actuator_output: { dir: "DO", text: "产生输出" },
+  alarm_output:    { dir: "DO", text: "产生输出" },
+  status_feedback: { dir: "DI", text: "消耗输入" },
+  safety_input:    { dir: "DI", text: "消耗输入" },
+  operator_action: { dir: "通讯", text: "HMI 软触发 · 不占物理 IO" },
+  // v1.6：报警提示 —— 第四档。与「通讯」同为不占点，但语义不同：
+  // 通讯说的是「走 HMI 不走硬线」，提示说的是「这条报警只是给 Agent 的参考信息」。
+  alarm_notice:    { dir: "提示", text: "参考信息 · 不占物理 IO" }
+};
+
+// ---------------------------------------------------------------- 基础小工具
+
+function el(id) {
+  return document.getElementById(id);
+}
+
+function showEl(node, visible) {
+  if (node) node.style.display = visible ? "block" : "none";
+}
+
+function inputValue(id, doTrim) {
+  const e = el(id);
+  if (!e || e.value === null || e.value === undefined) return "";
+  const v = String(e.value);
+  return doTrim === false ? v : v.trim();
+}
+
+// 下拉回显：值不在选项里时补一个临时 option 原样显示，避免旧数据被静默清空
+function setSelectValue(selectEl, raw) {
+  if (!selectEl) return;
+  const val = (raw === null || raw === undefined) ? "" : String(raw);
+  if (val === "") { selectEl.value = ""; return; }
+  let exists = false;
+  for (let i = 0; i < selectEl.options.length; i++) {
+    if (selectEl.options[i].value === val) { exists = true; break; }
+  }
+  if (!exists) {
+    const opt = document.createElement("option");
+    opt.value = val;
+    opt.textContent = val;
+    selectEl.appendChild(opt);
+  }
+  selectEl.value = val;
+}
+
+// 某个值是否已经是下拉里的常规候选项（内置具名或已登记）
+function selectHasValue(selectEl, val) {
+  if (!selectEl || !val) return false;
+  for (let i = 0; i < selectEl.options.length; i++) {
+    if (selectEl.options[i].value === val) return true;
+  }
+  return false;
+}
+
+function asStr(v) {
+  if (typeof v === "string") return v;
+  if (v === null || v === undefined) return "";
+  return String(v);
+}
+
+function asPlainDict(v) {
+  return (v && typeof v === "object" && !Array.isArray(v)) ? v : {};
+}
+
+function clonePlain(v) {
+  try {
+    return JSON.parse(JSON.stringify(v === undefined || v === null ? {} : v));
+  } catch (err) {
+    return {};
+  }
+}
+
+// 「值,显示文本」数组 → <option>
+function fillSelect(selectEl, options, value) {
+  if (!selectEl) return;
+  selectEl.innerHTML = "";
+  options.forEach(function (pair) {
+    const opt = document.createElement("option");
+    opt.value = pair[0];
+    opt.textContent = pair[1];
+    selectEl.appendChild(opt);
+  });
+  setSelectValue(selectEl, value);
+}
+
+// ---------------------------------------------------------------- 节点侧数据规整
+
+function normalizeExecutorItem(raw) {
+  const r = asPlainDict(raw);
+  return {
+    device_id: asStr(r.device_id),
+    type: asStr(r.type),
+    model: asStr(r.model),
+    parameters: asPlainDict(r.parameters),
+    control_mode: asStr(r.control_mode)
+  };
+}
+
+function normalizeDetectionItem(raw) {
+  const r = asPlainDict(raw);
+  return {
+    device_id: asStr(r.device_id),
+    type: asStr(r.type),
+    part_model: asStr(r.part_model),
+    signal_alias: asStr(r.signal_alias),
+    signal_type: asStr(r.signal_type)
+  };
+}
+
+// 旧结构（单个 executor / detection 对象）→ 单元素数组；空对象 → 空数组
+function legacyItemToArray(raw, normalizer, hasContent) {
+  if (!raw || typeof raw !== "object") return [];
+  return hasContent(raw) ? [normalizer(raw)] : [];
+}
+
+// 后端节点 → 前端模型（executors/detections 为准，旧字段仅作兜底）
+function normalizeNodeItems(n) {
+  const src = n || {};
+  const execs = Array.isArray(src.executors)
+    ? src.executors.filter(function (x) { return x && typeof x === "object"; }).map(normalizeExecutorItem)
+    : legacyItemToArray(src.executor, normalizeExecutorItem, function (x) {
+        return !!(asStr(x.type) || asStr(x.model) || asStr(x.control_mode) || Object.keys(asPlainDict(x.parameters)).length);
+      });
+
+  const dets = Array.isArray(src.detections)
+    ? src.detections.filter(function (x) { return x && typeof x === "object"; }).map(normalizeDetectionItem)
+    : legacyItemToArray(src.detection, normalizeDetectionItem, function (x) {
+        return !!(asStr(x.type) || asStr(x.part_model) || asStr(x.signal_alias) || asStr(x.signal_type));
+      });
+
+  return {
+    node_id: (src.node_id !== undefined && src.node_id !== null) ? src.node_id : src.id,
+    name: asStr(src.name),
+    type: asStr(src.type) || "step",
+    function: (typeof src.function === "string" && src.function) ? src.function : "other",
+    notes: asStr(src.notes),
+    outcomes: Array.isArray(src.outcomes) ? src.outcomes : [],
+    flow: (src.flow && typeof src.flow === "object") ? src.flow : null,
+    executors: execs,
+    detections: dets,
+    // 画布坐标（v1.4 的 canvas 子对象）→ 前端扁平 x / y；null = 从未定位过，交给自动排布
+    x: coordFromCanvas(src, "x"),
+    y: coordFromCanvas(src, "y")
+  };
+}
+
+// ---------------------------------------------------------------- 显示规则（批次 A 逻辑，判定依据换成数组）
+
+function hasExecData(node) {
+  return !!(node && Array.isArray(node.executors) && node.executors.length);
+}
+
+function hasDetectData(node) {
+  return !!(node && Array.isArray(node.detections) && node.detections.length);
+}
+
+function sectionRuleFor(node) {
+  if (!node) return { fn: false, exec: false, det: false, simple: false, structure: false };
+
+  if (STRUCTURE_NODE_TYPES.indexOf(node.type) >= 0) {
+    return {
+      fn: false, exec: false, det: false, simple: false, structure: true,
+      // 结构节点上若残留了器件数据（改类型之前填过），点出来，避免变成"看不见又改不掉"的暗数据
+      leftover: hasExecData(node) || hasDetectData(node)
+    };
+  }
+
+  const rule = FUNCTION_SECTION_RULES[node.function] || FUNCTION_SECTION_RULES.other;
+  return {
+    fn: true,
+    exec: rule.exec || hasExecData(node),
+    det: rule.detect || hasDetectData(node),
+    simple: rule.simple,
+    structure: false
+  };
+}
+
+// DO/DI 标识：让用户一眼看出这步是产生输出还是消耗输入
+function refreshIoBadge(node) {
+  const badge = el("func-io-badge");
+  if (!badge) return;
+  showEl(badge, true);   // 它在 HTML 里初始是 display:none，得显式打开
+  const io = node ? FUNCTION_IO[node.function] : null;
+  if (!io) {
+    badge.textContent = "未指定信号方向（other）";
+    badge.className = "io-badge io-badge-none";
+    return;
+  }
+  badge.textContent = io.text + " · " + io.dir;
+  // 四档：DO（橙） / DI（蓝） / 通讯（紫） / 提示（灰绿，v1.6 报警提示）
+  const badgeCls = io.dir === "DO" ? "io-badge-do"
+                 : io.dir === "通讯" ? "io-badge-com"
+                 : io.dir === "提示" ? "io-badge-hint"
+                 : "io-badge-di";
+  badge.className = "io-badge " + badgeCls;
+}
+
+// 选中节点时按「节点类型 + 信号角色」决定展开哪些录入区，无选中时全部收起
+function refreshSignalSections() {
+  const fnSection = el("function-section");
+  const execSection = el("executor-section");
+  const detSection = el("detection-section");
+  const hintEl = el("node-role-hint");
+  const relSection = el("related-action-section");   // T014 重构：关联动作（第 1 层入口）
+  const n = findNode(selectedNodeId);
+
+  if (!n) {
+    showEl(fnSection, false);
+    showEl(execSection, false);
+    showEl(detSection, false);
+    showEl(hintEl, false);
+    showEl(relSection, false);
+    cardPanelNodeId = null;
+    cardPanelToken = -1;
+    return;
+  }
+
+  const rule = sectionRuleFor(n);
+  if (hintEl && rule.structure) {
+    hintEl.textContent = rule.leftover
+      ? "该节点是流程结构节点（Merge / Branch / End），只描述流程走向、不承载电气器件，因此没有信号角色 / 执行机构 / 检测元件。注意：此节点上仍存有器件数据，如需清理请先把「类型」改回 Step，在对应区块清空后再改回来。"
+      : "该节点是流程结构节点（Merge / Branch / End），只描述流程走向、不承载电气器件，因此没有信号角色 / 执行机构 / 检测元件。";
+  }
+  showEl(hintEl, rule.structure);
+  // 结构节点不承载器件，谈不上「同一器件的双向动作」→ 一并收起
+  showEl(relSection, !rule.structure);
+  showEl(fnSection, rule.fn);
+  showEl(execSection, rule.exec);
+  showEl(detSection, rule.det);
+  // 安全保护这类角色只需要器件与信号类型，不需要信号别名
+  if (detSection) detSection.classList.toggle("hide-alias", !!rule.simple);
+
+  const funcEl = el("prop-function");
+  if (funcEl) setSelectValue(funcEl, n.function || "other");
+  refreshIoBadge(n);
+  refreshRelatedActionSection();   // T014 重构：关联下拉候选 + 回填
+  // v1.5：报警标识区的显隐取决于 function，角色一变这里必须跟着重算
+  refreshAlarmSection(n);
+
+  // 只在「切换了节点」或「器件库变了」时重建卡片列表，
+  // 常见的 render()（改名 / 拖动 / 保存）不重建，免得打断正在输入的那张卡
+  if (cardPanelNodeId !== n.node_id || cardPanelToken !== deviceToken) {
+    renderDeviceCards("exec");
+    renderDeviceCards("detect");
+    cardPanelNodeId = n.node_id;
+    cardPanelToken = deviceToken;
+  }
+}
+
+// ---------------------------------------------------------------- 卡片构建小工具
+
+function fieldWrap(labelText, role) {
+  const wrap = document.createElement("div");
+  wrap.className = "dev-field";
+  if (role) wrap.setAttribute("data-role", role);
+  const lb = document.createElement("label");
+  lb.textContent = labelText;
+  wrap.appendChild(lb);
+  return wrap;
+}
+
+function textField(labelText, field, value, placeholder, role) {
+  const wrap = fieldWrap(labelText, role);
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.setAttribute("data-field", field);
+  inp.placeholder = placeholder || "";
+  inp.value = value || "";
+  wrap.appendChild(inp);
+  return wrap;
+}
+
+function selectField(labelText, field, options, value, role) {
+  const wrap = fieldWrap(labelText, role);
+  const sel = document.createElement("select");
+  sel.setAttribute("data-field", field);
+  fillSelect(sel, options, value);
+  wrap.appendChild(sel);
+  return wrap;
+}
+
+// 类型下拉 + 「＋」登记按钮；登记过的名称会插到「其他（自定义）」之前
+function typeField(kind, options, rawType, storeKey) {
+  const wrap = fieldWrap(kind === "exec" ? "类型" : "检测方式", "type");
+  const row = document.createElement("div");
+  row.className = "type-row";
+
+  const sel = document.createElement("select");
+  sel.setAttribute("data-field", "type");
+  fillSelect(sel, options, "");
+  applyStoredTypes(sel, storeKey);
+  // 认不出的类型（含已登记的自定义类型）→ 已登记的直接选中，没登记过的走「其他（自定义）」
+  const useCustom = !!rawType && !selectHasValue(sel, rawType);
+  setSelectValue(sel, useCustom ? CUSTOM_TYPE_VALUE : rawType);
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn-register-type";
+  btn.setAttribute("data-register", kind);
+  btn.title = "把「自定义" + (kind === "exec" ? "类型" : "检测方式") + "」框里的名称登记为常驻候选";
+  btn.textContent = "＋";
+
+  row.appendChild(sel);
+  row.appendChild(btn);
+  wrap.appendChild(row);
+  return wrap;
+}
+
+// 自定义类型的自由文本框：初始只在需要时显示
+function customTypeField(kind, rawType, show) {
+  const wrap = fieldWrap(kind === "exec" ? "自定义类型" : "自定义检测方式", "custom");
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.setAttribute("data-field", "type_custom");
+  inp.placeholder = kind === "exec" ? "输入器件类型名称" : "输入检测方式名称";
+  inp.value = rawType || "";
+  wrap.appendChild(inp);
+  wrap.style.display = show ? "block" : "none";
+  return wrap;
+}
+
+function cardHead(title, index, kind) {
+  const head = document.createElement("div");
+  head.className = "dev-card-head";
+  const sp = document.createElement("span");
+  sp.className = "dev-card-title";
+  sp.textContent = title + " " + (index + 1);
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "dev-card-del";
+  del.textContent = "删除";
+  del.setAttribute("data-del-kind", kind);
+  del.setAttribute("data-del-index", String(index));
+  head.appendChild(sp);
+  head.appendChild(del);
+  return head;
+}
+
+function deviceRefField(currentId) {
+  const wrap = fieldWrap("引用器件");
+  const sel = document.createElement("select");
+  sel.setAttribute("data-field", "device_id");
+  const opts = [["", "（不使用器件库 · 直接填）"]];
+  devices.forEach(function (d) {
+    if (d.category === "system") return;   // 系统设备不参与流程步骤
+    opts.push([d.device_id, d.device_id + " " + (d.name || "(未命名)") + (d.model ? " · " + d.model : "")]);
+  });
+  if (currentId && !deviceById(currentId)) {
+    opts.push([currentId, currentId + "（已失效）"]);
+  }
+  fillSelect(sel, opts, currentId || "");
+  wrap.appendChild(sel);
+  return wrap;
+}
+
+function summaryLine(text) {
+  const div = document.createElement("div");
+  div.className = "dev-summary";
+  div.textContent = text;
+  return div;
+}
+
+function deviceSummaryText(dev) {
+  const parts = [dev.name || dev.device_id, executorTypeText(dev.type) || dev.type];
+  if (dev.model) parts.push(dev.model);
+  const ps = paramSpecs(dev.parameters);
+  if (ps) parts.push(ps);
+  if (dev.control_mode) parts.push(dev.control_mode);
+  if (dev.signal_alias) parts.push("别名 " + dev.signal_alias);
+  if (dev.signal_type) parts.push(dev.signal_type);
+  return parts.filter(Boolean).join(" · ");
+}
+
+// ---------------------------------------------------------------- 执行机构卡片
+
+// 按类型重建参数区：已知类型 → 预定义输入行；未知/自定义 → 自由键值对行
+function buildParamsUI(container, label, currentParams, type) {
+  if (!container) return;
+  container.innerHTML = "";
+  const params = asPlainDict(currentParams);
+  const fields = EXECUTOR_PARAM_FIELDS[type];
+  showEl(label, true);
+
+  if (fields) {
+    fields.forEach(function (key) {
+      const row = document.createElement("div");
+      row.className = "exec-param-row";
+      const lbl = document.createElement("label");
+      lbl.textContent = PARAM_KEY_LABELS[key] || key;
+      const inp = document.createElement("input");
+      inp.type = "number";
+      inp.step = "any";
+      inp.placeholder = key;
+      inp.value = (params[key] === undefined || params[key] === null) ? "" : params[key];
+      inp.setAttribute("data-param-key", key);
+      row.appendChild(lbl);
+      row.appendChild(inp);
+      container.appendChild(row);
+    });
+  } else {
+    const keys = Object.keys(params);
+    if (keys.length) {
+      keys.forEach(function (k) { container.appendChild(makeFreeParamRow("参数", k, params[k])); });
+    } else {
+      container.appendChild(makeFreeParamRow("参数", "", ""));
+    }
+  }
+
+  const addBtn = document.createElement("button");
+  addBtn.type = "button";
+  addBtn.className = "btn-add-param";
+  addBtn.textContent = "+ 添加参数";
+  addBtn.addEventListener("click", function () {
+    container.insertBefore(makeFreeParamRow("自定义", "", ""), addBtn);
+  });
+  container.appendChild(addBtn);
+}
+
+// 自由键值对行（自定义类型的参数、或「+ 添加参数」新增的行）
+function makeFreeParamRow(labelText, key, val) {
+  const row = document.createElement("div");
+  row.className = "exec-param-row";
+  if (labelText) {
+    const lbl = document.createElement("label");
+    lbl.textContent = labelText;
+    row.appendChild(lbl);
+  }
+  const keyInp = document.createElement("input");
+  keyInp.type = "text";
+  keyInp.className = "custom-param-key";
+  keyInp.placeholder = "参数名";
+  if (key) keyInp.value = key;
+  const valInp = document.createElement("input");
+  valInp.type = "text";
+  valInp.className = "custom-param-val";
+  valInp.placeholder = "值";
+  if (val !== undefined && val !== null) valInp.value = val;
+  row.appendChild(keyInp);
+  row.appendChild(valInp);
+  return row;
+}
+
+// 参数区 → parameters 对象：纯数字串收敛为 number，"20mm" 这类原样保留字符串
+function collectParams(container) {
+  const result = {};
+  if (!container) return result;
+
+  container.querySelectorAll("input[data-param-key]").forEach(function (inp) {
+    const raw = inp.value;
+    if (raw === "" || raw === null || raw === undefined) return;
+    const num = parseFloat(raw);
+    result[inp.getAttribute("data-param-key")] = (isNaN(num) || String(num) !== String(raw)) ? raw : num;
+  });
+
+  container.querySelectorAll("input.custom-param-key").forEach(function (keyInp) {
+    const key = (keyInp.value || "").trim();
+    if (!key) return;
+    const row = keyInp.parentElement;
+    const valInp = row ? row.querySelector("input.custom-param-val") : null;
+    const val = valInp ? (valInp.value || "").trim() : "";
+    if (val === "") return;
+    const num = parseFloat(val);
+    result[key] = (isNaN(num) || String(num) !== val) ? val : num;
+  });
+
+  return result;
+}
+
+// 切类型时参数跟着类型走：已知类型保留本类型字段，自定义/未知类型从零开始
+function paramsForType(params, type) {
+  const fields = EXECUTOR_PARAM_FIELDS[type];
+  if (!fields) return {};
+  const kept = {};
+  fields.forEach(function (k) {
+    if (params && params[k] !== undefined) kept[k] = params[k];
+  });
+  return kept;
+}
+
+function buildExecCard(item, index) {
+  const card = document.createElement("div");
+  card.className = "dev-card";
+  card.setAttribute("data-kind", "exec");
+  card.setAttribute("data-index", String(index));
+  card.appendChild(cardHead("动作", index, "exec"));
+  card.appendChild(deviceRefField(item.device_id));
+
+  const dev = deviceById(item.device_id);
+  if (dev) {
+    card.appendChild(summaryLine("来自器件库：" + deviceSummaryText(dev)));
+    return card;
+  }
+  if (item.device_id) {
+    card.appendChild(summaryLine("⚠ 引用的器件（" + item.device_id + "）已不在器件库，当前保留最后同步的参数"));
+    return card;
+  }
+
+  card.appendChild(typeField("exec", EXECUTOR_TYPE_OPTIONS, item.type, STORE_KEY_EXEC_TYPES));
+  // 「自定义」框是否展开，以**下拉的最终值**为准，而不是 isKnownType(内置表)。
+  // 已登记为常驻候选的名称会由 typeField 直接选中，此时不该再展开自由文本框
+  // （否则登记完一次、下次选中它还显示成「其他（自定义）」）。
+  card.appendChild(customTypeField("exec", item.type, typeSelIsCustom(card)));
+  card.appendChild(textField("型号", "model", item.model, "如 SMC CXSP20-xx"));
+  card.appendChild(selectField("控制模式", "control_mode", CONTROL_MODE_OPTIONS, item.control_mode));
+
+  const paramsLabel = document.createElement("label");
+  paramsLabel.textContent = "参数";
+  const paramsBox = document.createElement("div");
+  paramsBox.className = "dev-params";
+  paramsBox.setAttribute("data-params", "1");
+  paramsLabel.setAttribute("data-params-label", "1");
+  card.appendChild(paramsLabel);
+  card.appendChild(paramsBox);
+  buildParamsUI(paramsBox, paramsLabel, item.parameters, currentExecTypeOfCard(card, item.type));
+  return card;
+}
+
+// 卡片上的类型下拉是否停在「其他（自定义）」这个哨兵值上
+function typeSelIsCustom(card) {
+  const sel = card ? card.querySelector('[data-field="type"]') : null;
+  return !!sel && sel.value === CUSTOM_TYPE_VALUE;
+}
+
+// ---------------------------------------------------------------- 检测元件卡片
+
+function buildDetectCard(item, index) {
+  const card = document.createElement("div");
+  card.className = "dev-card";
+  card.setAttribute("data-kind", "detect");
+  card.setAttribute("data-index", String(index));
+  card.appendChild(cardHead("反馈", index, "detect"));
+  card.appendChild(deviceRefField(item.device_id));
+
+  const dev = deviceById(item.device_id);
+  if (dev) {
+    card.appendChild(summaryLine("来自器件库：" + deviceSummaryText(dev)));
+    return card;
+  }
+  if (item.device_id) {
+    card.appendChild(summaryLine("⚠ 引用的器件（" + item.device_id + "）已不在器件库，当前保留最后同步的参数"));
+    return card;
+  }
+
+  card.appendChild(typeField("detect", DETECTION_TYPE_OPTIONS, item.type, STORE_KEY_DETECT_TYPES));
+  card.appendChild(customTypeField("detect", item.type, typeSelIsCustom(card)));
+  card.appendChild(textField("型号", "part_model", item.part_model, "如 SZY5-S1-A"));
+  card.appendChild(textField("信号别名", "signal_alias", item.signal_alias, "如 DS-B-下降", "alias"));
+  card.appendChild(selectField("信号类型", "signal_type", DETECTION_SIGNAL_TYPE_OPTIONS, item.signal_type));
+  return card;
+}
+
+// ---------------------------------------------------------------- 卡片列表渲染 / 收集
+
+let cardPanelNodeId = null;    // 当前卡片列表对应哪个节点
+let cardPanelToken = -1;       // 对应的器件库版本号
+// 列表整体重建期间，被拆掉的旧输入框会抛一次 change（失焦触发），
+// 它读到的是「拆除前」的 DOM —— 若被委托监听接住就会把旧值回写进模型，
+// 表现为「界面上删掉了，但存进去的还在」。用闸门把重建期间的噪声事件挡掉。
+const listRendering = { exec: false, detect: false };
+
+function cardListEl(kind) {
+  return el(kind === "exec" ? "executors-list" : "detections-list");
+}
+
+function renderDeviceCards(kind) {
+  const isExec = kind === "exec";
+  const listEl = cardListEl(kind);
+  if (!listEl) return;
+  const n = findNode(selectedNodeId);
+  const items = n ? (isExec ? n.executors : n.detections) : [];
+  const arr = Array.isArray(items) ? items : [];
+
+  listRendering[kind] = true;
+  try {
+    listEl.innerHTML = "";
+    if (!arr.length) {
+      const p = document.createElement("p");
+      p.className = "dev-card-empty";
+      p.textContent = isExec ? "暂无动作" : "暂无反馈";
+      listEl.appendChild(p);
+      return;
+    }
+    arr.forEach(function (item, i) {
+      listEl.appendChild(isExec ? buildExecCard(item, i) : buildDetectCard(item, i));
+    });
+  } finally {
+    listRendering[kind] = false;
+  }
+}
+
+function cardFieldValue(card, field) {
+  const e = card ? card.querySelector('[data-field="' + field + '"]') : null;
+  return e ? asStr(e.value) : "";
+}
+
+// 卡片上真实写在数据里的类型：下拉选了「其他」时以自由文本框为准
+function currentExecTypeOfCard(card, fallback) {
+  const sel = card ? card.querySelector('[data-field="type"]') : null;
+  if (!sel) return fallback || "";
+  if (sel.value === CUSTOM_TYPE_VALUE) return cardFieldValue(card, "type_custom").trim();
+  return asStr(sel.value);
+}
+
+function currentDetectTypeOfCard(card, fallback) {
+  const sel = card ? card.querySelector('[data-field="type"]') : null;
+  if (!sel) return fallback || "";
+  if (sel.value === CUSTOM_TYPE_VALUE) return cardFieldValue(card, "type_custom").trim();
+  return asStr(sel.value);
+}
+
+// DOM → executors[]。prev 用于「引用已失效」时保留原镜像值。
+function collectExecutors(prev) {
+  const listEl = cardListEl("exec");
+  if (!listEl) return [];
+  const cards = listEl.querySelectorAll('.dev-card[data-kind="exec"]');
+  const prior = Array.isArray(prev) ? prev : [];
+  const out = [];
+  for (let i = 0; i < cards.length; i++) {
+    const card = cards[i];
+    const ref = cardFieldValue(card, "device_id");
+    const dev = ref ? deviceById(ref) : null;
+    if (dev) {
+      // 引用器件库 → 字段每次按器件库重新解析，保证节点里的镜像不漂移
+      out.push({
+        device_id: ref,
+        type: dev.type,
+        model: dev.model,
+        parameters: clonePlain(dev.parameters),
+        control_mode: dev.control_mode
+      });
+    } else if (ref) {
+      const base = normalizeExecutorItem(prior[i] || {});
+      base.device_id = ref;
+      out.push(base);
+    } else {
+      out.push({
+        device_id: "",
+        type: currentExecTypeOfCard(card, prior[i] ? prior[i].type : ""),
+        model: cardFieldValue(card, "model").trim(),
+        parameters: collectParams(card.querySelector('[data-params="1"]')),
+        control_mode: cardFieldValue(card, "control_mode")
+      });
+    }
+  }
+  return out;
+}
+
+// DOM → detections[]
+function collectDetections(prev) {
+  const listEl = cardListEl("detect");
+  if (!listEl) return [];
+  const cards = listEl.querySelectorAll('.dev-card[data-kind="detect"]');
+  const prior = Array.isArray(prev) ? prev : [];
+  const out = [];
+  for (let i = 0; i < cards.length; i++) {
+    const card = cards[i];
+    const ref = cardFieldValue(card, "device_id");
+    const dev = ref ? deviceById(ref) : null;
+    if (dev) {
+      out.push({
+        device_id: ref,
+        type: dev.type,
+        part_model: dev.model,
+        signal_alias: dev.signal_alias,
+        signal_type: dev.signal_type
+      });
+    } else if (ref) {
+      const base = normalizeDetectionItem(prior[i] || {});
+      base.device_id = ref;
+      out.push(base);
+    } else {
+      out.push({
+        device_id: "",
+        type: currentDetectTypeOfCard(card, prior[i] ? prior[i].type : ""),
+        part_model: cardFieldValue(card, "part_model").trim(),
+        signal_alias: cardFieldValue(card, "signal_alias").trim(),
+        signal_type: cardFieldValue(card, "signal_type")
+      });
+    }
+  }
+  return out;
+}
+
+// 卡片列表 → 节点模型（doSync=false 时只更内存，不触发后端同步）
+function syncItemsFromCards(kind, doSync) {
+  const n = findNode(selectedNodeId);
+  if (!n) return;
+  if (kind === "exec") {
+    n.executors = collectExecutors(n.executors || []);
+  } else {
+    n.detections = collectDetections(n.detections || []);
+  }
+  if (doSync !== false) debouncedSync(n.node_id);
+}
+
+// 类型下拉变了：就地切「自定义」框显隐、按新类型重算参数区，然后同步。
+//
+// 为什么**不整卡重建**：选了「其他（自定义）」时，数据里存的 type 是空串
+// （名字在自由文本框里），重建会把下拉回填成「（未选择）」，用户刚选的那一项当场跳掉。
+// 重建只在切节点 / 器件库变动时做（见 refreshSignalSections）。
+function onCardTypeChanged(kind, card) {
+  const n = findNode(selectedNodeId);
+  if (!n || !card) return;
+
+  const isCustom = typeSelIsCustom(card);
+  const customInp = card.querySelector('[data-field="type_custom"]');
+  const customWrap = customInp
+    ? (customInp.closest(".dev-field") || customInp.parentElement)
+    : null;
+  if (customWrap) customWrap.style.display = isCustom ? "block" : "none";
+  if (isCustom && customInp) customInp.value = "";   // 新选「自定义」→ 从空开始填
+
+  if (kind === "exec") {
+    n.executors = collectExecutors(n.executors || []);
+    const idx = Number(card.getAttribute("data-index"));
+    const item = n.executors[idx];
+    if (item) {
+      // 换类型 → 参数跟着类型走（已知类型保留本类型字段，自定义/未知类型从零开始）
+      item.parameters = paramsForType(item.parameters, item.type);
+      buildParamsUI(
+        card.querySelector('[data-params="1"]'),
+        card.querySelector('[data-params-label="1"]'),
+        item.parameters,
+        item.type
+      );
+    }
+  } else {
+    n.detections = collectDetections(n.detections || []);
+  }
+  debouncedSync(n.node_id);
+}
+
+function onAddCard(kind) {
+  const n = findNode(selectedNodeId);
+  if (!n) return;
+  if (kind === "exec") {
+    const arr = collectExecutors(n.executors || []);
+    arr.push(normalizeExecutorItem({}));
+    n.executors = arr;
+  } else {
+    const arr = collectDetections(n.detections || []);
+    arr.push(normalizeDetectionItem({}));
+    n.detections = arr;
+  }
+  renderDeviceCards(kind);
+  refreshSignalSections();   // 列表非空 → 该区一定显示
+  debouncedSync(n.node_id);
+  setStatus(kind === "exec" ? "已添加第 " + n.executors.length + " 个动作" : "已添加第 " + n.detections.length + " 条反馈");
+}
+
+function onRemoveCard(kind, index) {
+  const n = findNode(selectedNodeId);
+  if (!n) return;
+  const arr = kind === "exec" ? collectExecutors(n.executors || []) : collectDetections(n.detections || []);
+  if (index < 0 || index >= arr.length) return;
+  arr.splice(index, 1);
+  if (kind === "exec") n.executors = arr; else n.detections = arr;
+  renderDeviceCards(kind);
+  refreshSignalSections();
+  debouncedSync(n.node_id);
+  setStatus((kind === "exec" ? "已删除动作 #" : "已删除反馈 #") + (index + 1) + "（剩余 " + arr.length + " 项）");
+}
+
+// ---------------------------------------------------------------- 自定义类型登记（批次 A 逻辑，改为按卡片）
+
+function loadStoredTypes(key) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    const arr = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(arr)) return [];
+    return arr.filter(function (s) { return typeof s === "string" && s.trim(); });
+  } catch (err) {
+    return [];   // 隐私模式 / 数据损坏 → 当作没登记过
+  }
+}
+
+function saveStoredTypes(key, arr) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(arr));
+  } catch (err) {
+    /* 存不下就算了，不影响主流程 */
+  }
+}
+
+// 把已登记的名称插到「其他（自定义）」之前；重复调用不会产生重复项
+function applyStoredTypes(selectEl, key) {
+  if (!selectEl) return;
+
+  const stale = selectEl.querySelectorAll('option[data-stored="1"]');
+  for (let i = 0; i < stale.length; i++) stale[i].parentNode.removeChild(stale[i]);
+
+  let sentinel = null;
+  const builtin = {};
+  for (let i = 0; i < selectEl.options.length; i++) {
+    const opt = selectEl.options[i];
+    builtin[opt.value] = true;
+    if (opt.value === CUSTOM_TYPE_VALUE) sentinel = opt;
+  }
+
+  loadStoredTypes(key).forEach(function (name) {
+    if (builtin[name]) return;      // 与内置具名类型重名 → 跳过
+    builtin[name] = true;
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    opt.setAttribute("data-stored", "1");
+    if (sentinel) selectEl.insertBefore(opt, sentinel);
+    else selectEl.appendChild(opt);
+  });
+}
+
+// 启动时把已登记的自定义类型同步到卡片下拉（批次 A：phase3-update2-001）
+// 卡片下拉在 typeField() 建卡时已各自 applyStoredTypes()；这里兜底同步一次已渲染的卡片。
+// 注意：applyStoredTypes 会先删掉旧的 data-stored 选项，若正好选着被删的那个，value 会被清空 ——
+// 所以先记住当前值、同步完再回填。
+function refreshTypeSelects() {
+  [["exec", STORE_KEY_EXEC_TYPES], ["detect", STORE_KEY_DETECT_TYPES]].forEach(function (pair) {
+    const listEl = cardListEl(pair[0]);
+    if (!listEl) return;
+    const sels = listEl.querySelectorAll('[data-field="type"]');
+    for (let i = 0; i < sels.length; i++) {
+      const keep = sels[i].value;
+      applyStoredTypes(sels[i], pair[1]);
+      setSelectValue(sels[i], keep);
+    }
+  });
+}
+
+// 点「＋」：把自定义框里的名称登记为常驻候选
+function registerCustomType(kind, card) {
+  if (!card) return;
+  const sel = card.querySelector('[data-field="type"]');
+  const custom = card.querySelector('[data-field="type_custom"]');
+  const storeKey = kind === "exec" ? STORE_KEY_EXEC_TYPES : STORE_KEY_DETECT_TYPES;
+  const name = custom ? asStr(custom.value).trim() : "";
+  if (!name) {
+    setStatus("请先在「自定义" + (kind === "exec" ? "类型" : "检测方式") + "」框里输入名称，再点 ＋ 登记");
+    return;
+  }
+
+  const existed = selectHasValue(sel, name);
+  if (!existed) {
+    const arr = loadStoredTypes(storeKey);
+    if (arr.indexOf(name) < 0) { arr.push(name); saveStoredTypes(storeKey, arr); }
+  }
+
+  // 先把自由文本框里的名称收进模型，再重绘 —— 重绘后它就是常规候选了
+  syncItemsFromCards(kind, false);
+  renderDeviceCards(kind);
+  const n = findNode(selectedNodeId);
+  if (n) debouncedSync(n.node_id);
+  setStatus(existed ? "「" + name + "」已在下拉中，已为你选中" : "已登记「" + name + "」，下次可直接选择");
+}
+
+// ---------------------------------------------------------------- 器件库（/api/devices）
+
+let devices = [];              // 器件库内存副本
+let deviceToken = 0;           // 版本号：变了就让属性面板里的卡片重建
+const deviceSaveTimers = {};
+let devicePanelOpen = false;
+// 与列表重建同一类问题：renderDevicePanel() 会 innerHTML="" 清空列表，
+// 被拆掉的输入框在失焦时会抛一次 change —— 若被委托监听接住，就会把「重建前」的旧值写回器件。
+// 用闸门把重建期间的噪声挡掉（同 batch B 的 listRendering）。
+let deviceRendering = false;
+
+function normalizeDevice(raw) {
+  const r = asPlainDict(raw);
+  return {
+    device_id: asStr(r.device_id),
+    category: (r.category === "system") ? "system" : "field",
+    name: asStr(r.name),
+    type: asStr(r.type),
+    model: asStr(r.model),
+    quantity: (typeof r.quantity === "number" && r.quantity >= 1) ? r.quantity : 1,
+    parameters: asPlainDict(r.parameters),
+    control_mode: asStr(r.control_mode),
+    signal_alias: asStr(r.signal_alias),
+    signal_type: asStr(r.signal_type),
+    notes: asStr(r.notes)
+  };
+}
+
+function deviceById(id) {
+  if (!id) return null;
+  for (let i = 0; i < devices.length; i++) {
+    if (devices[i].device_id === id) return devices[i];
+  }
+  return null;
+}
+
+async function loadDevices() {
+  try {
+    const res = await fetch("/api/devices", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const list = await res.json();
+    devices = (Array.isArray(list) ? list : []).map(normalizeDevice);
+    deviceToken += 1;
+  } catch (err) {
+    devices = [];
+    setStatus("器件库加载失败：" + err.message);
+  }
+  if (devicePanelOpen) renderDevicePanel();
+}
+
+function renderDevicePanel() {
+  const listEl = el("device-list");
+  if (!listEl) return;
+  deviceRendering = true;
+  try {
+    listEl.innerHTML = "";
+
+    if (!devices.length) {
+      const p = document.createElement("p");
+      p.className = "device-empty";
+      p.textContent = "器件库还是空的。点右上角「+ 新增器件」，先登记常用器件（气缸、磁性开关、HMI…），之后各步骤直接引用。";
+      listEl.appendChild(p);
+      return;
+    }
+
+    DEVICE_CATEGORY_OPTIONS.forEach(function (pair) {
+      const cat = pair[0];
+      const group = devices.filter(function (d) { return d.category === cat; });
+      if (!group.length) return;
+
+      const head = document.createElement("div");
+      head.className = "device-group-title";
+      head.textContent = pair[1] + "　（" + group.length + " 条）";
+      listEl.appendChild(head);
+
+      group.forEach(function (d) { listEl.appendChild(buildDeviceCard(d)); });
+    });
+  } finally {
+    deviceRendering = false;
+  }
+}
+
+function deviceTextCell(labelText, field, value, placeholder, narrow) {
+  const cell = document.createElement("div");
+  cell.className = "device-cell" + (narrow ? " narrow" : "");
+  const lb = document.createElement("label");
+  lb.textContent = labelText;
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.setAttribute("data-field", field);
+  inp.placeholder = placeholder || "";
+  inp.value = value === undefined || value === null ? "" : value;
+  cell.appendChild(lb);
+  cell.appendChild(inp);
+  return cell;
+}
+
+function buildDeviceCard(dev) {
+  const card = document.createElement("div");
+  card.className = "device-card";
+  card.setAttribute("data-device-id", dev.device_id);
+
+  const head = document.createElement("div");
+  head.className = "device-card-head";
+  const idTag = document.createElement("span");
+  idTag.className = "device-id-tag";
+  idTag.textContent = dev.device_id;
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "device-del";
+  del.textContent = "删除";
+  del.setAttribute("data-del-device", dev.device_id);
+  head.appendChild(idTag);
+
+  const catCell = document.createElement("div");
+  catCell.className = "device-cell narrow";
+  const catLabel = document.createElement("label");
+  catLabel.textContent = "类别";
+  const catSel = document.createElement("select");
+  catSel.setAttribute("data-field", "category");
+  fillSelect(catSel, DEVICE_CATEGORY_OPTIONS, dev.category);
+  catCell.appendChild(catLabel);
+  catCell.appendChild(catSel);
+  head.appendChild(catCell);
+  head.appendChild(del);
+  card.appendChild(head);
+
+  const row1 = document.createElement("div");
+  row1.className = "device-row";
+  row1.appendChild(deviceTextCell("名称", "name", dev.name, "如 取袋气缸"));
+  row1.appendChild(deviceTextCell("类型", "type", dev.type, "如 cylinder / HMI / 温控表"));
+  row1.appendChild(deviceTextCell("型号", "model", dev.model, "如 CXSP20A-15"));
+  card.appendChild(row1);
+
+  const row2 = document.createElement("div");
+  row2.className = "device-row";
+  row2.appendChild(deviceTextCell("数量", "quantity", dev.quantity, "", true));
+  row2.appendChild(deviceTextCell("控制模式", "control_mode", dev.control_mode, "如 单电控"));
+  row2.appendChild(deviceTextCell("信号别名", "signal_alias", dev.signal_alias, "如 DS-B-下降"));
+  const sigCell = document.createElement("div");
+  sigCell.className = "device-cell narrow";
+  const sigLabel = document.createElement("label");
+  sigLabel.textContent = "信号类型";
+  const sigSel = document.createElement("select");
+  sigSel.setAttribute("data-field", "signal_type");
+  fillSelect(sigSel, DETECTION_SIGNAL_TYPE_OPTIONS, dev.signal_type);
+  sigCell.appendChild(sigLabel);
+  sigCell.appendChild(sigSel);
+  row2.appendChild(sigCell);
+  row2.appendChild(deviceTextCell("备注", "notes", dev.notes, ""));
+  card.appendChild(row2);
+
+  return card;
+}
+
+async function openDevicePanel() {
+  const panel = el("device-panel");
+  if (!panel) return;
+  devicePanelOpen = true;
+  panel.style.display = "flex";
+  await loadDevices();
+  setStatus("器件库：共 " + devices.length + " 条");
+}
+
+function closeDevicePanel() {
+  const panel = el("device-panel");
+  if (panel) panel.style.display = "none";
+  devicePanelOpen = false;
+}
+
+function isDevicePanelOpen() {
+  const panel = el("device-panel");
+  return !!(panel && panel.style.display === "flex");
+}
+
+// 顶部「+ 新增器件」（index.html 内联 onclick 调用）
+async function addDevice() {
+  try {
+    const res = await fetch("/api/devices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ category: "field", name: "新器件", type: "", model: "", quantity: 1 })
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const dev = normalizeDevice(await res.json());
+    devices.push(dev);
+    deviceToken += 1;
+    renderDevicePanel();
+    refreshSignalSections();
+    setStatus("已新增器件 " + dev.device_id + "，请填写名称、类型与型号");
+  } catch (err) {
+    setStatus("新增器件失败：" + err.message);
+  }
+}
+
+function onDeviceFieldChanged(evt) {
+  const target = evt.target;
+  if (!target || !target.getAttribute) return;
+  if (deviceRendering) return;                                          // 列表正在重建 → 旧 DOM 的噪声
+  if (target.isConnected === false) return;                             // 已被拆掉的输入框，双保险
+  const card = target.closest ? target.closest(".device-card") : null;
+  if (!card) return;
+  const dev = deviceById(card.getAttribute("data-device-id"));
+  if (!dev) return;
+  const field = target.getAttribute("data-field");
+  if (!field || field === "device_id") return;
+
+  if (field === "quantity") {
+    const v = parseInt(target.value, 10);
+    dev.quantity = (isNaN(v) || v < 1) ? 1 : v;
+  } else {
+    dev[field] = asStr(target.value);
+  }
+
+  if (field === "category") renderDevicePanel();   // 分组变了 → 重排
+  deviceToken += 1;
+  refreshSignalSections();                          // 卡片上的器件摘要要跟着变
+  debouncedDeviceSave(dev.device_id);
+}
+
+async function saveDevice(deviceId) {
+  const dev = deviceById(deviceId);
+  if (!dev) return;
+  try {
+    const res = await fetch("/api/devices/" + encodeURIComponent(deviceId), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        category: dev.category, name: dev.name, type: dev.type, model: dev.model,
+        quantity: dev.quantity, parameters: dev.parameters, control_mode: dev.control_mode,
+        signal_alias: dev.signal_alias, signal_type: dev.signal_type, notes: dev.notes
+      })
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const saved = normalizeDevice(await res.json());
+    for (let i = 0; i < devices.length; i++) {
+      if (devices[i].device_id === deviceId) devices[i] = saved;
+    }
+    deviceToken += 1;
+    refreshSignalSections();
+    // 把改动推给引用它的节点，避免节点里的镜像快照过期
+    await pushDeviceToNodes(deviceId);
+    setStatus("器件 " + deviceId + " 已保存");
+  } catch (err) {
+    setStatus("器件保存失败：" + err.message);
+  }
+}
+
+function debouncedDeviceSave(deviceId) {
+  clearTimeout(deviceSaveTimers[deviceId]);
+  deviceSaveTimers[deviceId] = setTimeout(function () { saveDevice(deviceId); }, 500);
+}
+
+// 器件改了 → 把引用它的节点按器件库重新解析并回写（节点侧是镜像快照，不能让它过期）
+async function pushDeviceToNodes(deviceId) {
+  const dev = deviceById(deviceId);
+  if (!dev) return;
+  let touched = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    let hit = false;
+    (n.executors || []).forEach(function (e) {
+      if (e.device_id !== deviceId) return;
+      e.type = dev.type; e.model = dev.model;
+      e.parameters = clonePlain(dev.parameters); e.control_mode = dev.control_mode;
+      hit = true;
+    });
+    (n.detections || []).forEach(function (d) {
+      if (d.device_id !== deviceId) return;
+      d.type = dev.type; d.part_model = dev.model;
+      d.signal_alias = dev.signal_alias; d.signal_type = dev.signal_type;
+      hit = true;
+    });
+    if (!hit) continue;
+    touched += 1;
+    try {
+      await fetch("/api/nodes/" + n.node_id, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ executors: n.executors, detections: n.detections })
+      });
+    } catch (err) {
+      /* 尽力而为，不阻断器件保存 */
+    }
+  }
+  if (touched) setStatus("器件 " + deviceId + " 的参数已同步到 " + touched + " 个引用它的节点");
+}
+
+// 删除器件：清掉节点里的悬空引用（保留镜像值），再刷新
+async function deleteDevice(deviceId) {
+  const dev = deviceById(deviceId);
+  try {
+    const res = await fetch("/api/devices/" + encodeURIComponent(deviceId), { method: "DELETE" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    devices = devices.filter(function (d) { return d.device_id !== deviceId; });
+    deviceToken += 1;
+    await clearDeviceRefs(deviceId);
+    renderDevicePanel();
+    cardPanelToken = -1;   // 强制重建卡片（引用状态变了）
+    refreshSignalSections();
+    setStatus("已删除器件 " + deviceId + (dev && dev.name ? "（" + dev.name + "）" : "") +
+      "；引用它的节点已解除引用，参数值保留");
+  } catch (err) {
+    setStatus("删除器件失败：" + err.message);
+  }
+}
+
+async function clearDeviceRefs(deviceId) {
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    let hit = false;
+    (n.executors || []).forEach(function (e) {
+      if (e.device_id === deviceId) { e.device_id = ""; hit = true; }
+    });
+    (n.detections || []).forEach(function (d) {
+      if (d.device_id === deviceId) { d.device_id = ""; hit = true; }
+    });
+    if (!hit) continue;
+    try {
+      await fetch("/api/nodes/" + n.node_id, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ executors: n.executors, detections: n.detections })
+      });
+    } catch (err) {
+      /* 尽力而为 */
+    }
+  }
+}
+
+// ---------------------------------------------------------------- 一次性事件绑定
+
+// 与 bindFlowBindings 同一套路：回填（refresh*/render*）与监听注册分开，
+// 否则每次 render() 都会往同一批 DOM 上再挂一遍监听，PUT 会被重复触发
+// phase3-update2-004：切换 function 时，若新角色不再承载某侧内容而该侧已有数据，
+// 弹二次确认后再清空 —— 用户点「取消」则整个切换一起撤销（下拉也回滚）。
+// 硬约束：任何情况下都不允许静默丢数据（批次 A 要求「隐藏 ≠ 清空」）。
+function applyFunctionChange(n, nextFn) {
+  const prevFn = n.function;
+  if (nextFn === prevFn) return true;
+
+  const rule = FUNCTION_SECTION_RULES[nextFn] || FUNCTION_SECTION_RULES.other;
+  const dropExec = !rule.exec && hasExecData(n);
+  const dropDet = !rule.detect && hasDetectData(n);
+
+  if (dropExec || dropDet) {
+    const parts = [];
+    if (dropExec) parts.push((n.executors || []).length + " 个动作");
+    if (dropDet) parts.push((n.detections || []).length + " 条反馈");
+
+    // 角色中文名直接取下拉选项文本，不另建一份映射（避免两处不同步）
+    const funcSel = el("prop-function");
+    let roleName = nextFn;
+    if (funcSel) {
+      for (let i = 0; i < funcSel.options.length; i++) {
+        if (funcSel.options[i].value === nextFn) { roleName = funcSel.options[i].text; break; }
+      }
+    }
+    const msg = "把信号角色改为「" + roleName + "」后，这个节点不再承载：\n\n" +
+      "　· " + parts.join("\n　· ") + "\n\n" +
+      "这些内容会一并清空且无法撤销。确定继续吗？\n" +
+      "（点「取消」将保持原角色与原数据）";
+
+    if (!window.confirm(msg)) return false;   // 用户反悔 → 整个切换都不生效
+    if (dropExec) n.executors = [];
+    if (dropDet) n.detections = [];
+  }
+
+  n.function = nextFn;
+
+  // v1.6：切到「报警提示（无 DO）」且还没写报警内容 → 用节点名兜底预填。
+  // 目的：让「标了角色」这一步就等于「这条报警已登记」——候选池立刻有它，
+  // 而且由同一块复制出来的副本天然同名 → 不用任何额外操作就是同一条报警。
+  // 只做预填，用户随时可改；已有内容时一律不动（绝不覆盖用户填过的东西）。
+  if (nextFn === "alarm_notice") {
+    const f = ensureFlow(n);
+    if (!String(f.alarm_tag || "").trim()) f.alarm_tag = (n.name || "").trim();
+  }
+
+  return true;
+}
+
+function bindSignalFields() {
+  const funcEl = el("prop-function");
+  if (funcEl) funcEl.addEventListener("change", function () {
+    const n = findNode(selectedNodeId);
+    if (!n) return;
+    if (!applyFunctionChange(n, funcEl.value || "other")) {
+      funcEl.value = n.function || "other";   // 取消 → 下拉回滚，避免"界面变了但没生效"
+      return;
+    }
+    // T014 重构：角色一旦离开「执行动作（DO）」，双向动作这个前提就不成立了。
+    // 这里静默摘掉关联指针 —— 它是引用而不是用户手打的内容，摘掉不涉及丢录入，
+    // 所以不套 applyFunctionChange 那套「丢数据必须确认」的约束。
+    let clearedRel = false;
+    if ((n.function || "other") !== "actuator_output") {
+      const f = ensureFlow(n);
+      if (f.related_action_id !== null && f.related_action_id !== undefined) {
+        f.related_action_id = null;
+        clearedRel = true;
+        showToast("信号角色已不是「执行动作（DO）」，双向动作关联已解除。", "info");
+      }
+    }
+    refreshSignalSections();   // 角色变了 → 重算显示哪些录入区 + 刷新 DO/DI 标识
+    // 同时改了 function 和 flow（清关联 / v1.6 预填报警内容）→ 必须合并成一次 PUT。
+    // ⚠️ debouncedSync 的载荷**不含 flow**（只有 name/type/notes/function/executors/detections），
+    // 只有 syncNodeAll 才带 flow —— 切到「报警提示」会顺带写 flow.alarm_tag，
+    // 走错同步函数就会「界面看着有值、存盘其实是空」。
+    const touchedFlow = clearedRel || (n.function || "other") === "alarm_notice";
+    if (touchedFlow) syncNodeAll(n.node_id); else debouncedSync(n.node_id);
+  });
+
+  // 执行机构 / 检测元件：列表用事件委托，重建 DOM 后不需要重新挂监听
+  ["exec", "detect"].forEach(function (kind) {
+    const listEl = cardListEl(kind);
+    if (!listEl) return;
+
+    function handler(evt) {
+      if (listRendering[kind]) return;   // 列表正在重建 → 这是被拆掉的旧 DOM 发出的噪声
+      if (evt && evt.target && evt.target.isConnected === false) return;   // 双保险
+      const target = evt.target;
+      const field = target && target.getAttribute ? target.getAttribute("data-field") : null;
+
+      if (field === "type") { onCardTypeChanged(kind, target.closest(".dev-card")); return; }
+      if (field === "device_id") {
+        const n = findNode(selectedNodeId);
+        if (!n) return;
+        syncItemsFromCards(kind, false);
+        renderDeviceCards(kind);       // 引用状态变了 → 卡片体在「内联表单 / 只读摘要」之间切换
+        debouncedSync(n.node_id);
+        return;
+      }
+      syncItemsFromCards(kind);
+    }
+
+    listEl.addEventListener("input", handler);
+    listEl.addEventListener("change", handler);
+    listEl.addEventListener("click", function (evt) {
+      const reg = evt.target.closest ? evt.target.closest(".btn-register-type") : null;
+      if (reg) {
+        evt.preventDefault();
+        registerCustomType(reg.getAttribute("data-register"), reg.closest(".dev-card"));
+        return;
+      }
+      const del = evt.target.closest ? evt.target.closest(".dev-card-del") : null;
+      if (del) {
+        evt.preventDefault();
+        const idx = Number(del.getAttribute("data-del-index"));
+        if (!isNaN(idx)) onRemoveCard(del.getAttribute("data-del-kind"), idx);
+      }
+    });
+    // 面板内按钮默认会抢焦点；统一下压，避免打断输入
+    listEl.addEventListener("mousedown", function (evt) {
+      if (evt.target.closest && evt.target.closest("button")) evt.preventDefault();
+    });
+  });
+
+  const addExec = el("btn-add-executor");
+  if (addExec) addExec.addEventListener("click", function (evt) { evt.preventDefault(); onAddCard("exec"); });
+  const addDet = el("btn-add-detection");
+  if (addDet) addDet.addEventListener("click", function (evt) { evt.preventDefault(); onAddCard("detect"); });
+}
+
+// 器件库面板：列表同样用事件委托
+function bindDeviceLibrary() {
+  const panel = el("device-panel");
+  if (panel) {
+    panel.addEventListener("mousedown", function (evt) {
+      if (evt.target === panel) closeDevicePanel();
+    });
+  }
+  const listEl = el("device-list");
+  if (!listEl) return;
+
+  listEl.addEventListener("input", onDeviceFieldChanged);
+  listEl.addEventListener("change", onDeviceFieldChanged);
+  listEl.addEventListener("click", function (evt) {
+    const del = evt.target.closest ? evt.target.closest(".device-del") : null;
+    if (!del) return;
+    evt.preventDefault();
+    const id = del.getAttribute("data-del-device");
+    if (id) deleteDevice(id);
+  });
+  listEl.addEventListener("mousedown", function (evt) {
+    if (evt.target.closest && evt.target.closest("button")) evt.preventDefault();
+  });
+}
+
+// ====== 设备基础信息区（phase3-update）======
+// 落点：data/project.json 的 project 对象（/api/project 的 GET/PUT）
+
+let projectSaveTimer = null;
+
+function projectPayload() {
+  return {
+    project: {
+      name: inputValue("proj-name"),
+      equipment_name: inputValue("proj-equipment"),
+      description: inputValue("proj-desc", false)
+    }
+  };
+}
+
+async function loadProjectInfo() {
+  try {
+    const res = await fetch("/api/project", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    const p = (data && typeof data.project === "object" && data.project) ? data.project : {};
+    const nameEl = el("proj-name");
+    const eqEl = el("proj-equipment");
+    const descEl = el("proj-desc");
+    if (nameEl) nameEl.value = p.name || "";
+    if (eqEl) eqEl.value = p.equipment_name || "";
+    if (descEl) descEl.value = p.description || "";
+  } catch (err) {
+    setStatus("项目信息加载失败：" + err.message);
+  }
+}
+
+// 「保存项目」按钮（index.html 内联 onclick 调用）；
+// 输入时自动保存传 { silent: true }，成功不刷状态栏，失败才提示
+async function saveProject(opts) {
+  try {
+    const res = await fetch("/api/project", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(projectPayload())
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    await res.json();
+    if (!opts || opts.silent !== true) setStatus("项目信息已保存");
+    return true;
+  } catch (err) {
+    setStatus("项目信息保存失败：" + err.message);
+    return false;
+  }
+}
+
+function debouncedSaveProject() {
+  clearTimeout(projectSaveTimer);
+  projectSaveTimer = setTimeout(function () { saveProject({ silent: true }); }, 800);
+}
+
+function bindProjectInfo() {
+  ["proj-name", "proj-equipment", "proj-desc"].forEach(function (id) {
+    const e = el(id);
+    if (e) e.addEventListener("input", debouncedSaveProject);
+  });
+}
+
+// ====== 事件绑定 ======
+function bindToolbar() {
+  document.querySelectorAll(".tool-item").forEach(function (item) {
+    item.addEventListener("mousedown", function (evt) {
+      evt.preventDefault();
+      dragState = { kind: "create", type: item.getAttribute("data-type") };
+      setStatus("拖到画布上放置「" + item.textContent.trim() + "」节点");
+    });
+  });
+}
+
+function bindConnectPopup() {
+  const popup = document.getElementById("conn-type-popup");
+  if (!popup) return;
+  const okBtn = document.getElementById("conn-type-success");
+  const failBtn = document.getElementById("conn-type-fail");
+  // phase3-update2-006：改绑 mousedown。弹窗在"松开鼠标之前"就已弹出，
+  // 用户手势是「按住节点 → 滑到按钮 → 松手」，此时 click 会被派发给 body 而非按钮，
+  // 绑 mousedown 才能接住这种手势（也兼容先松开再点按钮）。
+  if (okBtn) okBtn.addEventListener("mousedown", function (evt) { evt.preventDefault(); evt.stopPropagation(); chooseConnectionType("on_success"); });
+  if (failBtn) failBtn.addEventListener("mousedown", function (evt) { evt.preventDefault(); evt.stopPropagation(); chooseConnectionType("on_fail"); });
+}
+
+// 把键盘焦点从属性面板的输入控件上移开（点画布时调用）。
+//
+// phase3-update2-018 修：下面几个分支都调了 evt.preventDefault()（防止拖拽变成选文字），
+// 而 preventDefault 会**阻止焦点转移** —— 用户上一笔刚在面板输入框里打过字，
+// 再来点画布上的线/节点，焦点仍停在那个 input 上；
+// 而 bindKeyboard() 开头就是「焦点在 input/textarea/select → 直接 return」，
+// 于是 Delete（删线 / 删节点）、Ctrl+D（复制）**全部被无声吞掉**。
+// 出线列表还在时，删线有列表里的按钮兜底，所以没人发现；
+// 列表移除后画布删线成了唯一入口，必须先修这个。
+function blurPanelInput() {
+  const a = document.activeElement;
+  if (!a) return;
+  const tag = (a.tagName || "").toLowerCase();
+  if ((tag === "input" || tag === "textarea" || tag === "select") && a.blur) a.blur();
+}
+
+function bindCanvas() {
+  const svg = document.getElementById("main-svg");
+
+  svg.addEventListener("mousedown", function (evt) {
+    if (dragState && dragState.kind === "create") return; // 由 mouseup 落地创建
+
+    blurPanelInput();   // 点画布 = 操作对象切回画布（见上）
+
+    // 1) 按住节点右侧 "+" 手柄 → 开始拖拽拉线（phase3-update2-006）
+    const handleEl = evt.target.closest ? evt.target.closest(".connect-handle") : null;
+    if (handleEl) {
+      evt.stopPropagation();
+      beginDragConnection(Number(handleEl.getAttribute("data-node-id")), evt);
+      evt.preventDefault();
+      return;
+    }
+
+    // 2) 点已有连线 → 选中该连线
+    const connEl = evt.target.closest ? evt.target.closest(".connection") : null;
+    if (connEl && !connectionMode && !dragConn) {
+      selectConnection(Number(connEl.getAttribute("data-source-id")), connEl.getAttribute("data-action-type"));
+      evt.preventDefault();
+      return;
+    }
+
+    const nodeEl = evt.target.closest ? evt.target.closest(".node") : null;
+    if (nodeEl) {
+      const id = Number(nodeEl.getAttribute("data-node-id"));
+      // 3) 连线模式下点节点 → 弹「成功路径 / 失败路径」（属性面板按钮的备选路径）
+      if (connectionMode) {
+        if (id === connectionSourceId) {
+          setStatus("不能连接到自身，请选择其他节点");
+          return;
+        }
+        pendingTargetId = id;
+        showTypePopup(evt.clientX, evt.clientY);
+        setStatus("请选择连线类型：#" + connectionSourceId + " → #" + id);
+        evt.preventDefault();
+        return;
+      }
+      const n = findNode(id);
+      if (!n) return;
+      selectNode(id);
+      const p = svgPoint(evt);
+      dragState = {
+        kind: "move",
+        nodeId: id,
+        offsetX: p.x - n.x,
+        offsetY: p.y - n.y,
+        moved: false
+      };
+      evt.preventDefault();
+    } else {
+      // 4) 点空白 → 若在连线模式则退出（正确消错），并取消选中
+      if (connectionMode) {
+        exitConnectionMode("已取消连线");
+      } else {
+        clearConnectionSelection(false);
+      }
+      selectNode(null);
+
+      // phase3-update2-007：按住空白拖动 = 平移视野。
+      // 记下起始屏幕坐标，mousemove 时按像素差直接加到 pan 上（不经过 svgPoint，
+      // 因为平移本身就是在改变 svgPoint 的基准，不能自我引用）。
+      panState = {
+        startX: evt.clientX,
+        startY: evt.clientY,
+        panX: panX,
+        panY: panY,
+        moved: false
+      };
+      const svgEl = document.getElementById("main-svg");
+      if (svgEl) svgEl.classList.add("panning");
+    }
+  });
+
+  // 从工具面板拖入 → 在画布上松手即创建
+  svg.addEventListener("mouseup", function (evt) {
+    if (dragState && dragState.kind === "create") {
+      const type = dragState.type;
+      dragState = null;
+      const p = svgPoint(evt);
+      createNode(type, snap(p.x - NODE_W / 2), snap(p.y - NODE_H / 2));
+    }
+  });
+
+  document.addEventListener("mousemove", function (evt) {
+    // phase3-update2-006：拖拽拉线优先处理（与节点移动互斥）
+    if (dragConn) {
+      updateDragHover(evt);
+      return;
+    }
+    // phase3-update2-007：平移视野。
+    // 方向按「抓住画布内容拖动」的直觉：鼠标往右拖 → 内容往右跟 → pan 减小，
+    // 所以用「起点pan − 鼠标位移/zoom」。早前写成加号，方向反了（拖下去内容跑得更远）。
+    if (panState) {
+      panX = panState.panX - (evt.clientX - panState.startX) / zoom;
+      panY = panState.panY - (evt.clientY - panState.startY) / zoom;
+      panState.moved = true;
+      updateCanvasSize();
+      return;
+    }
+    if (!dragState || dragState.kind !== "move") return;
+    const n = findNode(dragState.nodeId);
+    if (!n) return;
+    const p = svgPoint(evt);
+    n.x = snap(p.x - dragState.offsetX);
+    n.y = snap(p.y - dragState.offsetY);
+    dragState.moved = true;
+    moveNodeVisual(n);
+  });
+
+  document.addEventListener("mouseup", function (evt) {
+    // phase3-update2-006：松手结束拖拽拉线
+    if (dragConn) {
+      finishDragConnection(evt);
+      return;
+    }
+    // phase3-update2-007：松手结束平移
+    if (panState) {
+      const svgEl = document.getElementById("main-svg");
+      if (svgEl) svgEl.classList.remove("panning");
+      panState = null;
+      return;
+    }
+    if (!dragState) return;
+    if (dragState.kind === "create") {
+      dragState = null; // 松手位置不在画布上 → 取消
+      return;
+    }
+    if (dragState.kind === "move") {
+      const id = dragState.nodeId;
+      const moved = dragState.moved;
+      dragState = null;
+      render();
+      if (moved) debouncedSync(id);
+    }
+  });
+}
+
+function bindKeyboard() {
+  document.addEventListener("keydown", function (evt) {
+    const tag = (evt.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
+
+    // BOM 面板打开时：Esc 关闭面板，其余按键不下传到画布（避免误删节点）
+    if (isBomOpen()) {
+      if (evt.key === "Escape") {
+        evt.preventDefault();
+        closeBom();
+      }
+      return;
+    }
+
+    // Esc：优先取消正在进行的拖拽拉线，其次退出连线模式，再次取消选中连线
+    if (evt.key === "Escape" || (evt.ctrlKey && (evt.key === "z" || evt.key === "Z"))) {
+      if (dragConn) {
+        evt.preventDefault();
+        const svg = document.getElementById("main-svg");
+        if (svg) svg.classList.remove("connecting");
+        endDragConnection();
+        setStatus("已取消连线");
+        return;
+      }
+      if (connectionMode) {
+        evt.preventDefault();
+        exitConnectionMode("已取消连线");
+        return;
+      }
+      if (selectedConnection) {
+        evt.preventDefault();
+        clearConnectionSelection(true);
+        return;
+      }
+    }
+
+    // v1.5：Ctrl+D 复制当前选中的块（出线不带、关联清空）。
+    // 必须 preventDefault —— 否则会被浏览器当成「加入书签」。
+    if (evt.ctrlKey && (evt.key === "d" || evt.key === "D")) {
+      evt.preventDefault();
+      if (selectedNodeId !== null && selectedNodeId !== undefined) copySelectedNode();
+      return;
+    }
+
+    if (evt.key !== "Delete") return;
+
+    // 选中连线时 Delete 优先删连线
+    if (selectedConnection) {
+      const c = selectedConnection;
+      removeConnection(c.sourceId, c.actionType);
+      return;
+    }
+    if (selectedNodeId === null || selectedNodeId === undefined) return;
+    deleteSelectedNode();
+  });
+}
+
+function bindProperties() {
+  const nameEl = document.getElementById("prop-name");
+  const typeEl = document.getElementById("prop-type");
+  const notesEl = document.getElementById("prop-notes");
+
+  // 名称 / 类型 / 备注：**改了就自动落库**（v1.5 修正）。
+  // 以前这三处只写内存 + render()，唯一写盘点是属性面板的「保存」按钮 ——
+  // 用户改完名一刷新就白改（实测复现）。而「保存项目信息」只存项目名/设备名/描述，
+  // 跟节点无关，最容易被误当成长保存。
+  // 走 debouncedSync：payload 含 name/type/notes/executors/detections/canvas，
+  // **不含 flow/outcomes**，服务端按字段部分合并，不会冲掉流程与连线。
+  if (nameEl) nameEl.addEventListener("input", function () {
+    const n = findNode(selectedNodeId);
+    if (n) { n.name = nameEl.value; render(); debouncedSync(n.node_id); }
+  });
+  if (typeEl) typeEl.addEventListener("change", function () {
+    const n = findNode(selectedNodeId);
+    if (n) { n.type = typeEl.value; render(); debouncedSync(n.node_id); }
+  });
+  if (notesEl) notesEl.addEventListener("input", function () {
+    const n = findNode(selectedNodeId);
+    if (n) { n.notes = notesEl.value; debouncedSync(n.node_id); }
+  });
+  const addBtn = document.getElementById("btn-add-conn");
+  if (addBtn) addBtn.addEventListener("mousedown", function (evt) { evt.preventDefault(); });
+}
+
+function bindZoom() {
+  const svg = document.getElementById("main-svg");
+  // phase3-update2-007：
+  //   Ctrl + 滚轮 → 缩放（以鼠标位置为锚点，缩放时视野不跑偏）
+  //   裸滚轮     → 交给容器原生滚动（.canvas-container 已有 overflow:auto）
+  // 之前的问题是 `if (!evt.ctrlKey) return` 虽然提前返回，但监听器仍挂在 SVG 上，
+  // 滚轮事件被 SVG 截住后不会再冒泡给容器，导致不按 Ctrl 就完全翻不动。
+  // 现在不按 Ctrl 时**不拦截、不 preventDefault**，让原生滚动正常生效。
+  svg.addEventListener("wheel", function (evt) {
+    if (!evt.ctrlKey && !evt.metaKey) return;      // 裸滚轮：放行给原生滚动
+
+    evt.preventDefault();
+
+    const dir = evt.deltaY < 0 ? 1 : -1;
+    const oldZoom = zoom;
+    zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number((zoom + dir * ZOOM_STEP).toFixed(3))));
+    if (zoom === oldZoom) return;                   // 已到上下限，不再补偿
+
+    // 以鼠标为锚点缩放：保证光标下的内容位置不动
+    const r = svg.getBoundingClientRect();
+    const anchorX = evt.clientX - r.left;
+    const anchorY = evt.clientY - r.top;
+    // 屏幕锚点对应的逻辑坐标（缩放前）
+    const logicalX = (anchorX - panX * oldZoom) / oldZoom;
+    const logicalY = (anchorY - panY * oldZoom) / oldZoom;
+    // 缩放后仍要让同一逻辑坐标落在同一屏幕位置 → 反解新平移量
+    panX = (anchorX - logicalX * zoom) / zoom;
+    panY = (anchorY - logicalY * zoom) / zoom;
+
+    updateCanvasSize();
+  }, { passive: false });
+
+  window.addEventListener("resize", function () { render(); });
+}
+
+// phase3-update2-006：点弹窗以外的地方 → 关掉弹窗并退出连线模式，
+// 避免弹窗成为"关不掉的黑狗皮膏药"
+function bindPopupDismiss() {
+  document.addEventListener("mousedown", function (evt) {
+    const popup = document.getElementById("conn-type-popup");
+    if (!popup || popup.style.display === "none") return;
+    if (popup.contains(evt.target)) return;      // 点弹窗内部 → 交给按钮自己处理
+    exitConnectionMode("已取消连线");
+  }, true);
+}
+
+// ====== 启动 ======
+function init() {
+  const svg = document.getElementById("main-svg");
+  if (svg) {
+    ensureMarkerDefs();
+    drawGrid(svg, svg.clientWidth || 2000, svg.clientHeight || 2000);
+  }
+  bindToolbar();
+  bindCanvas();
+  bindKeyboard();
+  bindProperties();
+  bindFlowBindings();
+  // phase3-update2-005 T009：前置条件器件列表已整体下线（原 bindEntryDevices）
+  bindConnectPopup();
+  bindBom();
+  bindFileOpen();       // phase3-update2-009：「打开…」文件选择器
+  bindZoom();
+  bindPopupDismiss();  // phase3-update2-006：弹窗外部点击关闭
+  bindSignalFields();   // 信号角色 / 器件卡片列表（phase3-update2-003）
+  bindRelatedAction();  // T014 重构：关联动作下拉（双向气缸入口 + 自动填充）
+  bindDeviceLibrary();  // 器件库面板（phase3-update2-003）
+  refreshTypeSelects(); // 补上已登记的自定义类型（phase3-update2-001）
+  bindProjectInfo();    // 设备基础信息区（phase3-update）
+  loadProjectInfo();
+  loadNodes();
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", init);
+} else {
+  init();
+}

@@ -1,0 +1,80 @@
+{
+  "task_id": "phase3-update2-013",
+  "task_alias": "T016",
+  "title": "节点画布坐标落库（新增 node.canvas）——修复「刷新后布局复位」",
+  "status": "done",
+  "date": "2026-10-08",
+  "background": "用户问「每次刷新，布局会被复位？」。核实后确认两层都会复位：① 节点位置从未落库——后端可写字段白名单里没有坐标，前端 loadNodes() 每次都按固定公式 node.x = 80 + (i%3)*220 / node.y = 60 + floor(i/3)*90 重排；② 视图（zoom/panX/panY）是纯内存变量。给出四个方案后用户选择「坐标写进 JSON」，并补充要求「输出的 JSON 让 Agent 忽略就好了」。",
+  "key_findings": [
+    "坐标此前**完全不落库**：core/node_api.py 的 _OPTIONAL_FIELDS 白名单只有 function/executors/detections/executor/detection/flow/outcomes/notes；editor.js:206 的注释自己写着「后端 schema 不含坐标，刷新后按网格自动排布」。拖动结束时确实会发一次 PUT（editor.js 的 mouseup → debouncedSync），但 payload 里根本没有坐标，等于白拖。",
+    "⚠️ **测试隔离踩坑（本轮最大教训）**：config.py 里的路径常量是**散装**的，不是都从 DATA_DIR 推导 —— DATA_DIR 管 nodes/devices/backups，而 PROJECT_JSON = \"data/project.json\" 是**独立常量**。第一版隔离脚本只 monkeypatch 了 config.DATA_DIR，结果隔离实例的 /api/project 与 /api/import 读写的是**真实工程**的 data/project.json，把它覆盖成了测试值。已用导入前的自动快照（data/backups 里那份，快照内容含真实 project）逐字节恢复，md5 与测试前基线一致（50b87d79d134aaa068a2b05fa2669274）。第二次跑加了 F0 断言「读到的是隔离工程的元信息」做防呆。",
+    "选型：坐标用**嵌套的 canvas: {x, y}** 而不是平铺 x / y。理由是用户要求「让 Agent 忽略」——x/y 平铺在工程数据里太像业务字段，Agent 容易误用；canvas 命名自带语义，一眼可忽略。前端内存里仍用扁平的 n.x / n.y（svg-render.js 等 20+ 处依赖），只在读接口（coordFromCanvas）和写接口（canvasPayload）两处做转换。",
+    "无坐标节点的自动排布结果**不回写服务端**（有意为之）：若加载时对每个兜底节点发 PUT，就是同一份 nodes.json 的多个并发读改写 —— 正是上一轮发现的那个会写坏 JSON 文件的并发缺陷的触发场景。代价是：没摆过的节点位置依赖其他节点的坐标（别人让出空位时它会前移），拖一下就固定了。已在报告里写明。",
+    "SCHEMA_VERSION 由 \"1.1\" 升到 \"1.4\"：这是修既有不一致 —— docs/SCHEMA.md 的变更记录早已到 v1.3，而代码一直写 1.1。本轮新增字段属 schema 变更，文档 §Schema版本管理 明确要求同步版本号。注意：用户工程 data/project.json 里**存着** schema_version=\"1.1\"（历史值），该值优先于默认值，因此导出文件仍会显示 1.1 —— 是否更新该文件待用户裁决（已恢复原样，未擅自动）。"
+  ],
+  "changes": {
+    "core_schema_py": [
+      "新增 @dataclass CanvasPos(x, y)，两字段均 Optional[int] = None；带 docstring 明确标注「编辑器专用，Agent 必须忽略」",
+      "Node 新增 canvas: CanvasPos = field(default_factory=CanvasPos)，字段排在最后并单独注释",
+      "SCHEMA_VERSION: \"1.1\" → \"1.4\""
+    ],
+    "core_node_api_py": [
+      "_OPTIONAL_FIELDS 加入 \"canvas\"；_NESTED_FIELDS 加入 \"canvas\"（走 _merge 浅合并，未提供的轴保留旧值）",
+      "新增 _as_coord()：整数原样、浮点四舍五入、bool/字符串/None → None",
+      "新增 _clean_canvas()：把脏坐标收敛成 {x: int|null, y: int|null}，脏值不落库",
+      "_normalize_node() 增加 out[\"canvas\"] = _clean_canvas(...)，并更新 docstring",
+      "build_imported_node() docstring 更新：导入时坐标一并保留（原来写着「不处理 x / y」）",
+      "typing 导入补 Optional"
+    ],
+    "core_transfer_api_py": [
+      "模块 docstring 更新：canvas 随工程文件导入导出，编辑器专用、Agent 忽略（原来写「导入时忽略 x / y」）"
+    ],
+    "static_js_editor_js": [
+      "新增 coordFromCanvas(src, axis)：从节点的 canvas 子对象读某个轴，非数字 → null",
+      "新增 canvasPayload(n)：把内存里的 x / y 组装成写回后端的 canvas",
+      "新增网格常量 GRID_ORIGIN_X/Y、GRID_GAP_X/Y、GRID_COLS 与 gridPos(slot)",
+      "新增 assignAutoLayout(list)：两趟算法 —— 先认领已有坐标（同格撞车者让位成 null），再给无坐标节点依次找第一个空位",
+      "loadNodes()：不再按索引重排，改为 normalizeNodeItems(n) + assignAutoLayout(nodes)",
+      "normalizeNodeItems()：返回值补 x / y（从 canvas 读）",
+      "createNode()：POST body 增加 canvas: {x, y}（坐标随创建一次落库）",
+      "debouncedSync()：payload 增加 canvas（拖动结束是唯一改坐标的路径）",
+      "syncNodeAll()：payload 增加 canvas，保持两处写路径一致"
+    ],
+    "docs_SCHEMA_md": [
+      "§2 节点 JSON 示例新增 canvas 字段及注释；示例下方新增醒目段「⛔ canvas 与电气无关，下游 Agent 必须忽略」",
+      "顶层结构与 §1 的 schema_version 示例由 1.2 更新为 1.4",
+      "变更记录新增 v1.4 行 + 「v1.3 → v1.4 迁移规则（下游 Agent 对照）」"
+    ],
+    "docs_PHASE4_INTEGRATION_md": [
+      "§2.1 新增小节「⛔ 必须忽略的字段：canvas（v1.4）」，列出四条禁令（不计 IO/BOM、不得作为推导依据、null 的含义、跳过即可）",
+      "§3.0 速查表标题 v1.1→v1.3 改为 v1.1→v1.4，新增 canvas 行",
+      "§八 版本管理更新为 v1.4 并说明 Agent 侧无需改动",
+      "顶层示例 schema_version 由 1.2 改为 1.4"
+    ],
+    "docs_DESIGN_executors_devices_md": [
+      "示例 JSON 的 schema_version 由 1.1 改为 1.4"
+    ],
+    "screenshots_t016_layout_restored_png": [
+      "新增：自检末尾截图，展示导入坐标后画布按文件里的坐标排列的最终状态"
+    ]
+  },
+  "verification": {
+    "method": "隔离数据第二实例（端口 5001，monkeypatch config.DATA_DIR + config.PROJECT_JSON 指向临时目录，复用同一份静态资源）+ Playwright 驱动本机 Chrome headless 跑端到端；实时 data/ 全程只读，前后 md5 比对。",
+    "result": "23 / 23 通过（首轮 16/19，3 项失败中 1 项是真问题、2 项是本轮断言写错）",
+    "covered": [
+      "A 已摆过的 #1/#2/#3 刷新后还原到各自坐标（#2 在 (80,300) 证明不再按索引重排）",
+      "B 无坐标的 #4 避开被占的 (80,60) 落到 (300,60)；#5 → (520,60)；连 canvas 键都没有的 #7 → (300,150)",
+      "C 与 #1 撞车的 #6 让位到 (80,150)，7 个节点位置互不重复",
+      "D 拖动 #1 → 服务端 canvas 变 (280,160) → 刷新后前端仍是 (280,160)（不再复位）；坐标吸附 20 网格",
+      "E 新建节点 POST 直接带坐标 (620,420) → 刷新后仍在原处",
+      "F 导出数据 8/8 节点都带 canvas 键；只有被定位过的 5 个是数字、其余 3 个为 null（未被前端偷偷回写）；schema_version=1.4；导入带 canvas 的工程后布局按文件坐标还原",
+      "G 全程无 JS 报错、无异常资源请求（favicon 除外）"
+    ],
+    "data_safety": "data/devices.json、data/nodes.json、data/project.json 三个文件在全部自检前后 md5 一致（project.json 曾在第一轮被误改，已逐字节恢复并复验通过）"
+  },
+  "remaining": [
+    "用户工程 data/project.json 里存的 schema_version 仍是旧值 \"1.1\"，会覆盖代码默认值、让导出文件自称 1.1 —— 是否更新待用户裁决",
+    "服务端 _save_nodes 仍无锁、非原子写（读整份→改一条→整份覆盖），同节点并发 PUT 会写坏 JSON 文件；上一轮已报，仍未加固",
+    "docs/PHASE4-INTEGRATION.md 里「见下方 §3.3」的断链、progress.md 看板 T011-T016 未更新、tasks/active/ 下 10 份已完成任务书未归档 —— 均为历史遗留，未动"
+  ]
+}
