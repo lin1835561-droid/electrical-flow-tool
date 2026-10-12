@@ -537,7 +537,7 @@
   },
   {
     "node_id": 14,
-    "name": "取袋吸盘失败次数大于2",
+    "name": "取袋吸盘失败次数>=3",
     "type": "decision",
     "function": "other",
     "executors": [],
@@ -560,11 +560,12 @@
       "entry_condition": "",
       "entry_devices": [],
       "on_success_next_step": 15,
-      "on_fail_action": "alarm_stop",
+      "on_fail_action": "rollback",
       "on_fail_next_step": 4,
       "timeout_ms": 5000,
       "related_action_id": null,
-      "max_retry_count": null
+      "max_retry_count": 3,
+      "alarm_tag": ""
     },
     "outcomes": [
       {

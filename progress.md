@@ -6,8 +6,8 @@
 |-------|------|------|
 | **Phase 1** | ✅ 已完成 | 项目宪章 + AGENTS.md |
 | **Phase 2** | ✅ 已完成 | 技术栈 + JSON Schema v1.0 + Part库设计 |
-| **Phase 3** | ✅ 编辑器核心功能完成，待 git 提交 + 文档复核 | schema v1.6、23 节点实跑验证；拖拽/器件录入/连线/signal 角色标注/alarm_tag 报警合并/decision 判断框/max_retry_count/relation_action_id(cylinder+valve)/复制/防抖落库全部打通 |
-| **Phase 4** | ⏳ 待开始 | Agent 选型推理（读取 v1.6 JSON） |
+| **Phase 3** | ✅ 已完成 | schema v1.6、23节点实跑验证；git已提交（feat/electrical-flow-tool-core）；拖拽/器件录入/连线/signal角色标注/alarm_tag报警合并/decision判断框/max_retry_count/relation_action_id(cylinder+valve)/复制/防抖落库全部打通 |
+| **Phase 4** | ⏳ 待开始 | Agent选型推理（读取v1.6 JSON） |
 
 ---
 
@@ -48,7 +48,6 @@
 | **T012** | 验证saveProject()存储 | 🟢 低 | ⏳ 待验证 |
 | **T013** | 清理气缸机械参数引用 | 🟢 低 | ⏳ 待执行 |
 | **文档对齐** | SCHEMA/PHASE4文档vs代码不一致 | 🔴 高 | ⏳ 待修 |
-| **git提交** | 从未提交过代码 | 🔴 高 | ⏳ 待做 |
 | active目录清理 | 归档已完成任务的md | 🟢 低 | ⏳ 待做 |
 | **T014** | 侧面板交互重构：关联动作→function→executor；decision 节点类型（菱形判断框）；flow.max_retry_count；merge 圆角矩形化；related_action_id 扩展至 valve（吸盘真空发生器）；decision "+" 手柄双出线 | 🟡 中 | ✅ 已完成（update2-012 重构 + update2-014 / T017 落地 decision 与形状） |
 | **T018** | 阀(valve)可关联（RELATED_ACTION_TYPES）；「复制此块」按钮 + Ctrl+D；flow.alarm_tag 报警标识（schema v1.5） | 🟡 中 | ✅ 已完成（update2-015，自检 40/40） |
@@ -60,6 +59,7 @@
 
 ## 最近变更
 
+- 2026-10-13: N14 decision节点配置完成（max_retry_count=3，on_fail_action=rollback）；Phase 3 代码首次提交至 feat/electrical-flow-tool-core 分支，PR已创建
 - 2026-10-07: Playwright完整交互测试，发现Bug B1/B2/B3/C1-C5
 - 2026-10-07: 用户确认entry_condition/entry_devices多余、actuator_output需支持检测、operator_action需恢复语义
 - 2026-10-07: WorkBuddy完成Bug1 confirm弹窗、Bug4 detection支持、R8双读过渡（28/28自检通过）
