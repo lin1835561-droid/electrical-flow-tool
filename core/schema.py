@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
-SCHEMA_VERSION = "1.6"
+SCHEMA_VERSION = "1.7"
 
 # ---------------------------------------------------------------- 枚举取值（与 SCHEMA.md 同步，仅作参考常量）
 
@@ -58,7 +58,28 @@ FUNCTION_NAMES = {
 # 以下枚举仅在编辑器下拉框中作候选，**不参与 API 校验**：
 # executor.type / detection.type / detection.signal_type 都是开放字符串，
 # 用户可随时新增类型（如「温控表」「门窗开关」），校验必须是白名单之外的宽松处理。
-EXECUTOR_TYPES = ("cylinder", "servo", "conveyor", "valve", "indicator", "emergency_stop", "other")
+EXECUTOR_TYPES = (
+    "cylinder", "servo", "electric_actuator", "conveyor", "valve",
+    "indicator", "emergency_stop", "other",
+)
+
+# 伺服 / 电动推杆的勾选（v1.7）。写在 executors[].io_config，不进器件库。
+# 空配置（没选 bus/pulse，勾选也全否）不落库，避免把旧节点洗出一堆 false。
+# 布尔只认 JSON true；缺键 = 没勾。
+IO_CONFIG_BOOLS = (
+    "di_home",          # 原点 DI（伺服）
+    "di_limit_pos",     # 正极限 DI（伺服）
+    "di_limit_neg",     # 负极限 DI（伺服）
+    "di_alarm",         # 伺服报警 DI（仅脉冲计入）
+    "do_pulse",         # 脉冲 DO，高速（仅脉冲计入）
+    "do_direction",     # 方向 DO（仅脉冲计入）
+    "do_alarm_reset",   # 清报警 DO（仅脉冲计入）
+    "hs_di_1",          # 电动推杆霍尔 1，高速 DI
+    "hs_di_2",          # 电动推杆霍尔 2，高速 DI
+    "do_extend",        # 电动推杆伸出 DO
+    "do_retract",       # 电动推杆缩回 DO
+)
+ELECTRIC_ACTUATOR_TYPE = "electric_actuator"
 CONTROL_MODES = ("单电控", "双电控")
 DETECTION_SIGNAL_TYPES = ("DI常开", "DI常闭", "AI模拟量", "DI脉冲")
 FAIL_ACTIONS = ("alarm_stop", "alarm_pause", "retry", "ignore", "rollback")
@@ -120,7 +141,9 @@ class Executor:
     type: str = ""
     model: str = ""
     parameters: dict[str, Any] = field(default_factory=dict)
-    control_mode: str = ""  # 仅 cylinder 适用
+    control_mode: str = ""  # 气缸等自由字符串；伺服旧数据里常见「脉冲控制」
+    # 伺服控制方式 + 勾选 / 电动推杆勾选。空字典 = 未配置（读回来当没有）。
+    io_config: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -274,6 +297,81 @@ class Project:
 
 
 # ---------------------------------------------------------------- 空结构
+
+def normalize_io_config(raw: Any) -> Optional[dict[str, Any]]:
+    """把 io_config 收成稳定键集。
+
+    没选控制方式、勾选也全否 → 返回 None（调用方不要写入该键）。
+    已经选了 bus 或 pulse 时，即使一个点都没勾也保留：这和「旧的脉冲控制、还没勾」不是一回事。
+    """
+    if not isinstance(raw, dict):
+        return None
+    bus = raw.get("control_bus")
+    bus = bus if bus in ("bus", "pulse") else ""
+    flags = {key: raw.get(key) is True for key in IO_CONFIG_BOOLS}
+    if bus == "" and not any(flags.values()):
+        return None
+    out: dict[str, Any] = {"control_bus": bus}
+    out.update(flags)
+    return out
+
+
+def count_executor_io(executor: Any) -> dict[str, int]:
+    """按勾选加总一个执行器的 DI/DO。
+
+    返回 di / do / hs_di / hs_do。hs_* 已经算进 di / do，只是单独标出高速点。
+
+    伺服、电动推杆用本函数的结果**替换**「每个 executor 算 1 个 DO」，不要再加一遍。
+    其它类型返回全 0，调用方继续用原来的按元素计数。
+
+    旧伺服（没有 io_config.control_bus）：
+      control_mode 含「脉冲」且没勾点 → 1 个高速 DO（取袋机「伺服输送」保持这个数）
+      其它没勾的伺服 → 1 个普通 DO（v1.6 的「每个动作 1 DO」）
+    一旦 control_bus 写成 bus 或 pulse，只按勾选加总，不再另加这 1 点。
+    """
+    ex = executor if isinstance(executor, dict) else {}
+    type_ = ex.get("type") if isinstance(ex.get("type"), str) else ""
+    raw_cfg = ex.get("io_config") if isinstance(ex.get("io_config"), dict) else {}
+    explicit = raw_cfg.get("control_bus") if raw_cfg.get("control_bus") in ("bus", "pulse") else ""
+
+    def flag(key: str) -> bool:
+        return raw_cfg.get(key) is True
+
+    if type_ == ELECTRIC_ACTUATOR_TYPE:
+        hs = int(flag("hs_di_1")) + int(flag("hs_di_2"))
+        do = int(flag("do_extend")) + int(flag("do_retract"))
+        return {"di": hs, "do": do, "hs_di": hs, "hs_do": 0}
+
+    if type_ != "servo":
+        return {"di": 0, "do": 0, "hs_di": 0, "hs_do": 0}
+
+    if explicit == "bus":
+        di = int(flag("di_home")) + int(flag("di_limit_pos")) + int(flag("di_limit_neg"))
+        return {"di": di, "do": 0, "hs_di": 0, "hs_do": 0}
+
+    def pulse_checked() -> dict[str, int]:
+        di = (
+            int(flag("di_home")) + int(flag("di_limit_pos"))
+            + int(flag("di_limit_neg")) + int(flag("di_alarm"))
+        )
+        hs_do = int(flag("do_pulse"))
+        do = hs_do + int(flag("do_direction")) + int(flag("do_alarm_reset"))
+        return {"di": di, "do": do, "hs_di": 0, "hs_do": hs_do}
+
+    if explicit == "pulse":
+        return pulse_checked()
+
+    mode = ex.get("control_mode") if isinstance(ex.get("control_mode"), str) else ""
+    pulse_keys = (
+        "di_home", "di_limit_pos", "di_limit_neg", "di_alarm",
+        "do_pulse", "do_direction", "do_alarm_reset",
+    )
+    if any(flag(key) for key in pulse_keys):
+        return pulse_checked()
+    if "脉冲" in mode:
+        return {"di": 0, "do": 1, "hs_di": 0, "hs_do": 1}
+    return {"di": 0, "do": 1, "hs_di": 0, "hs_do": 0}
+
 
 def empty_project() -> dict[str, Any]:
     """编辑器尚未录入时的初始空项目 JSON（/api/project 的返回体）。

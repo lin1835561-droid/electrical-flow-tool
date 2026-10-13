@@ -1139,6 +1139,43 @@ html, body {
   margin: 2px 0 5px;
 }
 
+.exec-io-box {
+  margin: 6px 0 8px;
+  padding: 6px 8px 4px;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-sm);
+}
+
+.exec-io-title {
+  font-size: 12px;
+  color: var(--text-1);
+  margin-bottom: 2px;
+}
+
+.exec-io-hint,
+.exec-io-sum {
+  margin: 2px 0 6px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+.properties-panel .exec-io-choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0;
+  font-size: 12px;
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.properties-panel .exec-io-choice input {
+  width: auto;
+  margin: 0;
+  flex: 0 0 auto;
+}
+
 /* 「+ 添加参数」按钮：复用文件上方已有的 .properties-panel .btn-add-param 规则 */
 
 /* 参数键 / 值输入框：沿用 .exec-param-row input 的等宽 flex，此处不另行改造 */
