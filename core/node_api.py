@@ -22,7 +22,7 @@ from typing import Any, Optional
 from flask import Blueprint, jsonify, request
 
 import config
-from core.schema import NODE_TYPES, Detection, Executor, Node, normalize_io_config
+from core.schema import NODE_TYPES, Detection, Executor, Node, normalize_io_config, upgrade_loaded_node
 
 node_bp = Blueprint("node_bp", __name__, url_prefix="/api/nodes")
 
@@ -254,6 +254,7 @@ def _normalize_node(node: dict[str, Any]) -> dict[str, Any]:
     first_det = out["detections"][0] if out["detections"] else _clean_detection({})
     out["executor"] = dict(first_exec)
     out["detection"] = dict(first_det)
+    upgrade_loaded_node(out)
     return out
 
 

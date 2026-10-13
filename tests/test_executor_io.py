@@ -8,6 +8,7 @@
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -155,12 +156,17 @@ class BagMachineReadableTest(unittest.TestCase):
             count_executor_io(executor),
             {"di": 0, "do": 1, "hs_di": 0, "hs_do": 1},
         )
-        self.assertEqual(SCHEMA_VERSION, "1.9")
+        self.assertEqual(SCHEMA_VERSION, "1.10")
 
         # 气缸/阀按连通分量：N5/N10/N18 一台，N6/N22 一台，N16 一台。两两配对会得到 4 个 DO。
         # v1.9 方向：#10 上升 = 反方向；#18 再次下降 = 同方向（沿用 #5，自己没有检测）；
         # #22 松开袋子相对 #6 吸住 = 反方向。这三步 detections 都是空的，所以 DI 仍是 6。
         by_id = {node["node_id"]: node for node in normalized}
+        raw_merge = next(node for node in raw if node["node_id"] == 3)
+        self.assertEqual(raw_merge["type"], "merge")
+        self.assertNotIn("join_mode", raw_merge["flow"])
+        self.assertEqual(by_id[3]["flow"]["join_mode"], "and")
+        self.assertEqual(by_id[3]["flow"]["on_success_next_step"], 4)
         self.assertEqual(by_id[10]["flow"]["action_direction"], "reverse")
         self.assertIsNone(by_id[10]["flow"]["same_position"])
         self.assertEqual(by_id[10]["executors"][0]["type"], "cylinder")
@@ -519,6 +525,38 @@ const merged = {
 rule = ruleOf(merged);
 must(rule.fail === false && rule.timeout === false && rule.structLinkedLine === true, "structure hides fail/timeout and keeps the link line");
 must(rule.exec === false && rule.det === false && merged.executors.length === 1, "structure hide does not drop executors");
+
+const branch = { type: "branch", function: "other", executors: [], detections: [], flow: {} };
+rule = ruleOf(branch);
+must(rule.structure === true && rule.exec === false && rule.det === false && rule.fail === false, "branch stays a structure block");
+
+const fork = {
+  type: "branch",
+  outcomes: [
+    { condition: "", target_node: 24, action_type: "on_success" },
+    { condition: "keep", target_node: 10, action_type: "on_fail" }
+  ],
+  flow: { on_success_next_step: 24, on_fail_next_step: 10, alarm_tag: "留着", timeout_ms: 5000, on_fail_action: "alarm_stop" }
+};
+context.normalizeBranchOutcomes(fork);
+must(fork.flow.on_success_next_step === null && fork.flow.on_fail_next_step === null, "branch clears the single next");
+must(fork.flow.alarm_tag === "留着", "branch keeps alarm text");
+must(fork.flow.join_mode === null, "branch is not a join");
+must(fork.outcomes.length === 2, "both fork targets stay");
+must(fork.outcomes[0].action_type === "parallel" && fork.outcomes[0].target_node === 24, "first line is parallel");
+must(fork.outcomes[1].target_node === 10 && fork.outcomes[1].condition === "keep", "second line keeps its note");
+
+const step = {
+  type: "step",
+  outcomes: [{ condition: "", target_node: 24, action_type: "on_success" }],
+  flow: { on_success_next_step: 24, on_fail_action: "alarm_stop", timeout_ms: 5000 }
+};
+must(context.successTargetOf(step) === 24, "a step still has one success target");
+context.ensureFlow(step);
+must(step.flow.join_mode === null, "a step is not a join");
+const join = { type: "merge", flow: { on_success_next_step: 4, on_fail_action: "alarm_stop", timeout_ms: 5000 } };
+context.ensureFlow(join);
+must(join.flow.join_mode === "and" && join.flow.on_success_next_step === 4, "merge join waits for every incoming line");
 """
         result = subprocess.run(
             ["node", "-e", script],
@@ -528,6 +566,101 @@ must(rule.exec === false && rule.det === false && merged.executors.length === 1,
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+
+
+class SchemaVersionUpgradeTest(unittest.TestCase):
+    def test_editor_export_writes_the_current_version_constant(self):
+        text = (ROOT / "static" / "js" / "editor.js").read_text(encoding="utf-8")
+        self.assertIn('const SCHEMA_VERSION = "1.10";', text)
+        self.assertIn("schema_version: SCHEMA_VERSION", text)
+        self.assertNotIn('schema_version: project.schema_version', text)
+
+    def test_old_project_file_is_rewritten_to_the_current_version(self):
+        import config
+        from core.data_store import load_project_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "project.json"
+            path.write_text(json.dumps({
+                "schema_version": "1.6",
+                "project": {"name": "__t_proj__", "equipment_name": "__t_eq__"},
+                "manual_additions": [{"name": "灯", "type": "indicator"}],
+            }, ensure_ascii=False), encoding="utf-8")
+            old = config.PROJECT_JSON
+            try:
+                config.PROJECT_JSON = str(path)
+                loaded = load_project_file()
+            finally:
+                config.PROJECT_JSON = old
+            self.assertEqual(loaded["schema_version"], "1.10")
+            self.assertEqual(loaded["project"]["name"], "__t_proj__")
+            self.assertEqual(loaded["manual_additions"][0]["name"], "灯")
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["schema_version"], "1.10")
+            self.assertEqual(saved["project"]["equipment_name"], "__t_eq__")
+
+    def test_old_node_keeps_direction_and_branch_lists_every_target(self):
+        # 用户导出的文件顶上写着 1.6，节点里却已经有 1.9 的动作方向。升级不能改掉方向。
+        step = _normalize_node({
+            "node_id": 10,
+            "name": "取袋气缸上升到位",
+            "type": "step",
+            "notes": "保留备注",
+            "function": "actuator_output",
+            "executors": [{"type": "cylinder", "model": "CDQ2B32-20D"}],
+            "detections": [],
+            "flow": {
+                "on_success_next_step": 12,
+                "related_action_id": 5,
+                "action_direction": "reverse",
+                "timeout_ms": 8000,
+            },
+            "outcomes": [{"condition": "", "target_node": 12, "action_type": "on_success"}],
+        })
+        self.assertEqual(step["notes"], "保留备注")
+        self.assertEqual(step["flow"]["action_direction"], "reverse")
+        self.assertIsNone(step["flow"]["same_position"])
+        self.assertEqual(step["flow"]["on_success_next_step"], 12)
+        self.assertEqual(step["flow"]["timeout_ms"], 8000)
+        self.assertEqual(step["flow"]["related_action_id"], 5)
+        self.assertIsNone(step["flow"]["join_mode"])
+        self.assertEqual(step["executors"][0]["model"], "CDQ2B32-20D")
+        self.assertEqual(step["outcomes"][0]["target_node"], 12)
+        self.assertFalse(inherits_linked_detection(step))
+
+        bare = _normalize_node({
+            "node_id": 1,
+            "name": "旧步骤",
+            "type": "step",
+            "flow": {"on_success_next_step": 2},
+        })
+        self.assertIsNone(bare["flow"]["action_direction"])
+        self.assertIsNone(bare["flow"]["same_position"])
+        self.assertEqual(bare["flow"]["on_success_next_step"], 2)
+        self.assertEqual(bare["flow"]["alarm_tag"], "")
+
+        branch = _normalize_node({
+            "node_id": 30,
+            "name": "分支",
+            "type": "branch",
+            "flow": {
+                "on_success_next_step": 24,
+                "on_fail_next_step": 10,
+                "alarm_tag": "不要丢",
+            },
+            "outcomes": [
+                {"condition": "", "target_node": 24, "action_type": "on_success"},
+                {"condition": "备注", "target_node": 16, "action_type": "on_success"},
+            ],
+        })
+        self.assertIsNone(branch["flow"]["on_success_next_step"])
+        self.assertIsNone(branch["flow"]["on_fail_next_step"])
+        self.assertEqual(branch["flow"]["alarm_tag"], "不要丢")
+        self.assertIsNone(branch["flow"]["join_mode"])
+        self.assertEqual(
+            [(item["target_node"], item["action_type"], item["condition"]) for item in branch["outcomes"]],
+            [(24, "parallel", ""), (16, "parallel", "备注"), (10, "parallel", "")],
+        )
 
 
 if __name__ == "__main__":

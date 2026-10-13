@@ -18,7 +18,12 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
-SCHEMA_VERSION = "1.9"
+SCHEMA_VERSION = "1.10"
+
+# v1.10：分支的出线不是二选一，每一条都同时开始。
+PARALLEL_ACTION = "parallel"
+# v1.10：汇合要等全部入线都完成，再往下走。
+JOIN_AND = "and"
 
 # ---------------------------------------------------------------- 枚举取值（与 SCHEMA.md 同步，仅作参考常量）
 
@@ -223,6 +228,9 @@ class Flow:
     # 编辑器里从「已用过的报警内容」下拉选取，避免手打错字把一条报警拆成两条。
     # "" = 未指定（Agent 按节点各自独立处理）。
     alarm_tag: str = ""
+    # v1.10：只在汇合（type=merge）上有意义，固定 "and" = 全部入线都完成才继续。
+    # 其它类型是 None。缺这个键的旧汇合，读进来时补成 "and"。
+    join_mode: Optional[str] = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -568,6 +576,55 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
                 add_plain(type_)
 
     return total
+
+
+def upgrade_loaded_node(node: dict[str, Any]) -> dict[str, Any]:
+    """把旧节点补成当前契约。已填写的值保留，缺的键补默认值。
+
+    分支：每条出线都是同时开始，写在 outcomes[]（action_type=parallel）。
+    on_success_next_step / on_fail_next_step 收成空，避免下游把其中一条当成唯一下一步。
+    原来的目标都留在 outcomes 里，不丢。
+    汇合：flow.join_mode 写成 "and"（等全部入线完成再继续）。
+    """
+    node_type = node.get("type") if isinstance(node.get("type"), str) else "step"
+    raw_flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
+    flow = Flow().to_dict()
+    flow.update(raw_flow)
+
+    raw_outcomes = node.get("outcomes") if isinstance(node.get("outcomes"), list) else []
+    outcomes = [dict(item) for item in raw_outcomes if isinstance(item, dict)]
+
+    if node_type == "merge":
+        flow["join_mode"] = JOIN_AND
+    else:
+        flow["join_mode"] = None
+
+    if node_type == "branch":
+        seen: list[int] = []
+        parallel: list[dict[str, Any]] = []
+
+        def add(target: Any, condition: Any) -> None:
+            target_id = _as_int(target)
+            if target_id is None or target_id in seen:
+                return
+            seen.append(target_id)
+            parallel.append({
+                "condition": condition if isinstance(condition, str) else "",
+                "target_node": target_id,
+                "action_type": PARALLEL_ACTION,
+            })
+
+        for item in outcomes:
+            add(item.get("target_node"), item.get("condition"))
+        add(flow.get("on_success_next_step"), "")
+        add(flow.get("on_fail_next_step"), "")
+        outcomes = parallel
+        flow["on_success_next_step"] = None
+        flow["on_fail_next_step"] = None
+
+    node["flow"] = flow
+    node["outcomes"] = outcomes
+    return node
 
 
 def empty_project() -> dict[str, Any]:

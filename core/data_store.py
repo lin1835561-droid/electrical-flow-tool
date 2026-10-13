@@ -75,21 +75,32 @@ def _normalize(data: dict[str, Any]) -> dict[str, Any]:
     for key in ("devices", "nodes", "manual_additions"):
         if not isinstance(result.get(key), list):
             result[key] = []
-    if not isinstance(result.get("schema_version"), str) or not result["schema_version"]:
-        result["schema_version"] = SCHEMA_VERSION
+    # 文件里可能还写着旧版本号（例如 1.6）。读出来一律改成当前版本，缺的字段由节点升级补上。
+    result["schema_version"] = SCHEMA_VERSION
     return result
 
 
 # ---------------------------------------------------------------- project.json
 
 def load_project_file() -> dict[str, Any]:
-    """读取 project.json 的**文件视图**（含空的 devices/nodes 占位键，实体由组装时填入）。"""
-    return _normalize(_read_json(project_file(), {}))
+    """读取 project.json 的**文件视图**（含空的 devices/nodes 占位键，实体由组装时填入）。
+
+    磁盘上的 schema_version 若是旧号，读入时改成当前版本并写回。没有这个文件时不新建。
+    """
+    path = project_file()
+    existed = os.path.exists(path)
+    raw = _read_json(path, {})
+    stored = raw.get("schema_version") if isinstance(raw, dict) else None
+    data = _normalize(raw if isinstance(raw, dict) else {})
+    if existed and stored != SCHEMA_VERSION:
+        save_project_file(data)
+    return data
 
 
 def save_project_file(data: dict[str, Any]) -> dict[str, Any]:
-    """写 project.json：剔除 devices / nodes 这两个组装键后再落盘。"""
+    """写 project.json：剔除 devices / nodes 这两个组装键后再落盘。版本号一律写当前值。"""
     payload = {k: v for k, v in data.items() if k not in ASSEMBLED_KEYS}
+    payload["schema_version"] = SCHEMA_VERSION
     _write_json(project_file(), payload)
     return payload
 
