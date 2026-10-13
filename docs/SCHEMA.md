@@ -1,7 +1,7 @@
 # 电气流程工具 — JSON Schema 定义
 
 > 建立于: 2026-09-16
-> 版本: **v1.2**（删冗余字段 + operator_action 移除 + actuator_output 支持检测元件，2026-10-07）
+> 版本: **v1.7**（伺服控制方式 / 电动推杆勾选计入 DI、DO，2026-10-13）
 > 说明：这是整条工作流的**核心契约**。流程图编辑器输出这个结构，Agent 1-4从这里读取各自需要的字段子集并增强它。
 
 ---
@@ -28,7 +28,7 @@
 
 ```json
 {
-  "schema_version": "1.4",           // 版本号（必填）
+  "schema_version": "1.7",           // 版本号（必填）
   "project": { ... },                // 项目元信息
   "devices": [ ... ],                // 器件库（v1.1 新增）
   "nodes": [ ... ],                  // SFC 节点（拖拽编辑器的产出）
@@ -47,7 +47,7 @@
 
 ```json
 {
-  "schema_version": "1.4",              // 版本号（必填）
+  "schema_version": "1.7",              // 版本号（必填）
   "project": {
     "name": "string",                   // 项目名称（必填）
     "equipment_name": "string",          // 设备名称（必填）
@@ -97,7 +97,21 @@
         "type": "string",               // 开放扩展
         "model": "string",
         "parameters": {},
-        "control_mode": "string"
+        "control_mode": "string",       // 保留。伺服旧数据里常见「脉冲控制」
+        "io_config": {                  // v1.7 可选。没配时整键省略，不要写成全 false
+          "control_bus": "bus|pulse|\"\"", // 伺服先选这个。电动推杆留空
+          "di_home": false,             // 原点，输入
+          "di_limit_pos": false,        // 正向到头，输入
+          "di_limit_neg": false,        // 反向到头，输入
+          "di_alarm": false,            // 伺服报警，输入。只在脉冲时计入
+          "do_pulse": false,            // 发脉冲，高速输出。只在脉冲时计入
+          "do_direction": false,        // 方向，输出。只在脉冲时计入
+          "do_alarm_reset": false,      // 清报警，输出。只在脉冲时计入
+          "hs_di_1": false,             // 电动推杆霍尔 1，高速输入
+          "hs_di_2": false,             // 电动推杆霍尔 2，高速输入
+          "do_extend": false,           // 电动推杆伸出，输出
+          "do_retract": false           // 电动推杆缩回，输出
+        }
       }
     ],
 
@@ -164,6 +178,8 @@
 **按 `executors[]` / `detections[]` 的每个元素计数，不是按节点计数。**
 
 一个节点挂 2 个动作 = 2 个 DO；挂 2 条反馈 = 2 个 DI。v1.0 时代「每节点计 1 个 DO」的规则作废。
+
+**伺服（`type=servo`）和电动推杆（`type=electric_actuator`）例外（v1.7）：** DI/DO 改按 `io_config` 勾选加总，**替换**上面的「每个动作 1 个 DO」，不要两套加在一起。高速点单独标出（脉冲输出、霍尔输入）。细则与三个例子见 `PHASE4-INTEGRATION.md` §3.6。没写 `io_config` 的旧伺服保持 v1.6 口径。
 
 **前置条件推导**：节点的 prerequisite（谁触发了这一步）**从图拓扑中推导**——遍历所有节点，找到 `on_success_next_step == 当前节点ID` 的上游节点。上游节点的 `detections[].signal_alias` 就是触发条件，不需要额外标注字段。
 
@@ -468,6 +484,16 @@ Agent 1 汇总 BOM 时有**两个来源**：
 | **v1.4** | **2026-10-12** | ① 新增 **`decision` node type** — 条件判断 + 重试计数菱形框<br>② `flow` 新增 **`max_retry_count`** — 重试上限，超次数报警<br>③ `merge` 从菱形改为圆角矩形，菱形空间留给 decision<br>④ `flow.on_fail_next_step` 可指回前面节点（循环）；decision "+" 手柄支持两条出线（success 绿 / fail 红） |
 | **v1.5** | **2026-10-12** | ① 新增 **`flow.alarm_tag` 报警标识** — 多个节点填同一个值 = 同一条报警，Agent 按值合并；⚠️ 2026-10-12 补充：它只是**参考标签**，不代表该节点要配 DO 输出点，是否输出由信号角色 + 器件库决定（见 §2.5）<br>② `related_action_id` 适用范围从 `cylinder` 扩展至 **`valve`** — 吸盘吸住 ↔ 复位破真空由同一只电磁阀控制，共用一个 DO（`RELATED_ACTION_TYPES`）<br>③ 编辑器新增「复制此块」（侧面板按钮 / `Ctrl+D`）：出线不带、`related_action_id` 清空<br>④ 编辑器修正：**名称 / 类型 / 备注 改为自动落库**（原先只有属性面板的「保存」按钮才写盘，改名后刷新会丢）；报警标识区改为**所有非结构节点常驻**（标「可选」）+ 「已用过的 ▾」下拉候选 + 互指提示 |
 | **v1.6** | **2026-10-12** | ① 新增信号角色 **`alarm_notice`「报警提示（无 DO）」** — 报警但不占物理输出点，纯参考信息（与 `alarm_output` 只差 IO：一个占点、一个不占）<br>② `flow.alarm_tag` **语义扩展为「报警内容」**（字段名不变，兼容 v1.5）—— 中文句子或英文标识都合法，等值即同一条报警<br>③ 报警候选池扩容：**标了 `alarm_notice` 角色的块自动登记**（未填内容时取节点名兜底），解决「首个报警块不填 → 后面的块下拉永远为空」<br>④ 切到 `alarm_notice` 且内容为空时**自动预填节点名**（可改）→ 由同一块复制出的同名副本自动就是同一条报警 |
+| **v1.7** | **2026-10-13** | ① `executors[]` 增加可选 **`io_config`** — 伺服先选 `control_bus=bus\|pulse`，再勾原点/极限/报警/脉冲/方向/清报警；电动推杆 `type=electric_actuator` 勾 1～2 路高速霍尔输入 + 伸出/缩回输出<br>② 这两类的 DI/DO **按勾选加总**，替换「每个动作 1 DO」。高速脉冲 DO、高速霍尔 DI 单独标记<br>③ `control_mode` **保留不删**。没写 `io_config` 且 `control_mode` 含「脉冲」的旧伺服仍算 1 个高速 DO<br>④ 勾选写在流程节点上，不进器件库。本版不做选型 |
+
+### v1.6 → v1.7 迁移规则（下游 Agent 对照）
+
+1. **新键 `executors[].io_config`（可选）。** 旧节点没有这个键。读的时候缺键就当没配，**不要补一份全 false**，也不要因此改 `control_mode`。
+2. **`control_mode` 继续有效。** 伺服上的「脉冲控制」仍表示：还没勾点 → **1 个高速 DO、0 DI**。编辑器打开这种节点会把「脉冲」显示出来，但用户不动勾选就不会把 `io_config` 写进文件。
+3. **写出了 `control_bus` 之后只按勾选加总**，不再另加那 1 个 DO。总线三个都勾（原点 + 正向到头 + 反向到头）= 3 DI、0 DO。脉冲勾 2 个极限 + 报警，再勾发脉冲 / 方向 / 清报警 = 3 DI、3 DO，其中发脉冲那 1 个是高速 DO。
+4. **新类型 `electric_actuator`（电动推杆）。** 只算勾上的点：2 路霍尔 = 2 个高速 DI，伸出 + 缩回 = 2 DO。没勾 = 0，不要再套「每个动作 1 DO」。
+5. **与当前控制方式无关的勾选不计数**（例如总线模式下勾过的发脉冲）。程序统计以 `core/schema.py` 的 `count_executor_io()` 为准，前端 `static/js/executor-io.js` 同一套。
+6. **不用迁移脚本。** 取袋机现有节点不改。气缸 / 阀 / 检测元件的数法不变。
 
 ### v1.5 → v1.6 迁移规则（下游 Agent 对照）
 
