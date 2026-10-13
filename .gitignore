@@ -31,3 +31,9 @@ electrical-flow-tool.exe
 
 # Database files that are git-tracked are OK - ignore generated backups only
 data/backups/
+
+# --- 电气流程工具新增（phase3-001） ---
+# 编辑器运行时产物（当前会话的流程数据，导出件另存 data/exported/）
+data/project.json
+# executor 协议要求：改动文件前先备份为 .bak，备份不入库
+*.bak
