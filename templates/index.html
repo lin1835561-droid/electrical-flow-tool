@@ -113,19 +113,15 @@
               该节点是流程结构节点（Merge / Branch / End），只描述流程走向、不承载电气器件，因此没有信号角色 / 执行机构 / 检测元件。
             </div>
 
-            <!-- 关联动作（T014 重构）：录入的第 1 层入口，放在「信号角色」之上。
-                 选一个已存在的气缸 / 阀动作 → 本节点的 function / executors 自动跟着生成，
-                 避免用户先填一堆字段、最后忘记回头填 related_action_id。
-                 v1.5：可关联类型由「气缸」放开到「气缸 + 阀」（吸盘吸住↔复位的电磁阀）。
-                 数据仍写在 flow.related_action_id，导出 JSON 结构不变。
-                 结构节点（merge/branch/end）不显示本区。 -->
+            <!-- 关联动作：任何执行机构都能指回前面某一步，算同一台设备。
+                 数据仍写在 flow.related_action_id。结构节点不显示本区。 -->
             <div id="related-action-section" style="display:none;">
-              <h4>关联动作 <span class="side-tag side-tag-do">双向动作</span></h4>
-              <label for="related-action-select">关联到（同一器件的反向动作）</label>
+              <h4>关联动作 <span class="side-tag side-tag-do">同一台设备</span></h4>
+              <label for="related-action-select">关联到之前的动作</label>
               <select id="related-action-select">
                 <option value="">无</option>
               </select>
-              <small id="related-action-hint" class="related-action-hint">选一个气缸 / 阀动作 → 本节点自动设为「执行动作（DO）」，并带过同一个器件的类型 / 型号 / 控制方式。</small>
+              <small id="related-action-hint" class="related-action-hint">选前面已经做过的一步。这一步和它算同一台设备，类型、型号、控制方式会跟着带过来。哪种执行机构都能选。</small>
             </div>
 
             <!-- 信号角色（phase3-update） -->

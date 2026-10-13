@@ -1,7 +1,7 @@
 # Phase 4 Agent — Phase 3 数据语义说明书
 
 > 建立于: 2026-10-06
-> 契约版本: **Schema v1.7**（2026-10-13：伺服控制方式 / 电动推杆勾选按点加总 DI、DO）
+> 契约版本: **Schema v1.8**（2026-10-13：任何执行机构都能关联成同一台设备，点位并集只计一次）
 > 说明：Phase 3（流程图编辑器）输出的 JSON 结构，和 Phase 4 Agent（选型推理/IO分配/BOM）之间的**数据契约**。读这份文档就能理解 Phase 3 产出的全部数据含义，不需要回看 Phase 3 的编辑历史。
 
 ---
@@ -10,7 +10,7 @@
 
 ```json
 {
-  "schema_version": "1.7",
+  "schema_version": "1.8",
   "project": { ... },
   "devices": [ ... ],
   "nodes": [ ... ],
@@ -97,7 +97,7 @@ Agent **只需关注 `project`、`devices` 和 `nodes`**。这是所有推理的
 - `parameters` 为可选的电气侧扩展参数（气缸留空 `{}`，机械尺寸由 Agent 按型号推断）
 - `control_mode` 仍是旧的控制方式字符串。伺服没写 `io_config` 时，「脉冲控制」= 1 个高速 DO
 - `io_config.control_bus`：伺服必须先是 `bus`（总线）或 `pulse`（脉冲），再看勾选
-- **气缸 / 阀等：每个元素算 1 个动作（DO）。伺服和电动推杆改按 §3.6 勾选加总，不要再加这 1 个 DO**
+- **先按 §3.3 把同一台并成一组。** 气缸 / 阀每一台 1 个 DO。伺服和电动推杆按 §3.6 的勾选并集加总，不要再加这 1 个 DO。没关联的，每个动作各算一台
 
 > **兼容镜像**：`executor`（单对象）= `executors[0]`。新代码请只读 `executors[]`。
 
@@ -169,7 +169,7 @@ Agent **只需关注 `project`、`devices` 和 `nodes`**。这是所有推理的
 | `on_fail_action` | 失败处理方式：alarm_stop / alarm_pause / retry / ignore / rollback |
 | `on_fail_next_step` | 失败处理后的目标节点 ID |
 | `timeout_ms` | 等待超时时间(ms) |
-| `related_action_id` | **双向执行机构关联** — 指向同一器件的反向动作节点ID（编辑器自动填充，见下方 §3.3）。适用 `cylinder` / `valve` |
+| `related_action_id` | **同一台设备的另一步** — 指向这台设备前面某一步的节点 ID（侧栏选择后写入，见 §3.3）。任何执行机构都能填 |
 | `max_retry_count` | **重试计数上限** — 仅 decision 类型使用；Agent 读到此值 >0 时生成计数器逻辑 + 超阈值报警跳转 |
 | `alarm_tag` | **报警内容（v1.5 引入 / v1.6 语义扩展）** — 内容相同的多个节点 = 同一条报警，Agent 按值合并（见下方 §3.5）。`""` = 未指定；中英文均可（只做精确字符串比较）。⚠️ 只是**参考信息**，**不是 IO 依据**；要占输出点靠信号角色 `alarm_output` |
 
@@ -216,14 +216,18 @@ Agent 需要用此方法构建完整的依赖关系图。
 | — | — | **新增** 信号角色 `alarm_notice`（报警提示）——报警但**不占物理输出点**，Agent 跳过 IO 计数（见 §2.4） |
 | — | — | **放宽** `flow.related_action_id` 适用范围 cylinder → **cylinder + valve**（见 §3.3） |
 | — | — | **v1.7** 伺服 / 电动推杆按 `io_config` 勾选加总，高速点单独标记（见 §3.6）。没写 `io_config` 的旧伺服仍按 v1.6 |
+| — | — | **v1.8** `related_action_id` 不再限气缸 / 阀。连通的节点是同一台，勾选点取并集（见 §3.3） |
 
 ### 3.1 IO 推导规则
 
-**Step 1 — 遍历所有节点**：
-- 对每个 `executors[]` 元素 → 气缸 / 阀等算 1 个 DO（根据 function/control_mode 判断常规 DO 还是脉冲 DO）
-- **`type` 为 `servo` 或 `electric_actuator` 时不要套这 1 个 DO**，改用 §3.6 的勾选加总（`count_executor_io`）
-- 对每个 `detections[]` 元素 → 算 1 个 DI（或 AI，根据 signal_type）。这和执行器勾选是另外一笔，伺服原点/极限勾在 `io_config` 里，不要和检测元件重复加
+**Step 1 — 先认台，再数点**（v1.8）：
+- 用 `flow.related_action_id` 做连通分量（§3.3）。连在一起的节点 = **一台设备**，不要按节点数加台数
+- 一台伺服 / 电动推杆：组内勾选取并集，再按 §3.6 加总（`count_executor_io`）。**不要**再套「每个动作 1 个 DO」
+- 一台气缸 / 阀：1 个 DO。没关联的，每个动作各算一台
+- 对每个 `detections[]` 元素 → 算 1 个 DI（或 AI，根据 signal_type）。这和执行器勾选是另外一笔，伺服原点/极限勾在 `io_config` 里，不要和检测元件重复加。到位开关**不**因为关联就合并掉
 - 对 `actuator_output` 的节点，**额外检查** detections[] 是否有配套反馈
+
+直接调 `count_linked_executor_io(nodes)` 就是上面这套。
 
 **Step 2 — 按 function 分类**：
 - DO：function = `actuator_output` 或 `alarm_output`
@@ -247,44 +251,53 @@ Agent 需要用此方法构建完整的依赖关系图。
 | cylinder | status_feedback | 1 DI | 磁性开关到位检测 |
 | servo | actuator_output | 按 §3.6 勾选 | 总线：只加勾上的原点/极限 DI，DO=0。脉冲：勾上的 DI/DO；发脉冲记高速 DO。没写 io_config 且控制模式含「脉冲」→ 1 个高速 DO |
 | electric_actuator | actuator_output | 按 §3.6 勾选 | 1～2 个高速 DI（霍尔）+ 伸出 DO + 缩回 DO。没勾 = 0 |
-| valve | actuator_output | N DO | N = port_count（阀岛位数） |
+| valve | actuator_output | 1 DO | 同一台多步只算一次（§3.3）。取袋机吸盘吸住/松开就是 1 个 DO |
 | photoelectric | status_feedback | 1 DI | 光电传感器 |
 | 温控表 | - | 1 DO(加热)+ 1 AI/DO(温度反馈) | 需根据功能拆分 |
 | 气压表 | status_feedback | 1 DI 或 1 AI | 取决于类型 |
+| indicator | alarm_output | 1 DO | 指示灯 |
+| emergency_stop | safety_input | 1 DI | 急停按钮 |
 
-### 3.3 双向执行机构共用 DO 推断（cylinder + valve，v1.5+）
+### 3.3 同一台设备只算一次（v1.8，任何执行机构）
 
-同一个执行机构的正向动作和复位动作由**同一个电磁阀控制**——通电=输出，断电=弹簧复位。这包括两种类型：
-- `cylinder`（气缸）：通电伸出 / 断电缩回
-- `valve`（真空发生器/单向阀）：通电吸住 / 断电松开
+同一台执行机构会分几步录入：气缸下降/上升、阀吸住/松开、伺服送袋/回接袋位、电动推杆推出/收回。侧栏「关联到之前的动作」写入 `flow.related_action_id`。
 
-Agent 需要识别这种关系，避免把多次动作算成多个 DO。
+**不要再按类型开白名单。** 以后新加的普通执行机构（一台一个输出）走同一套合并，不用改这里。
 
 **判定优先级：**
 
 | 优先级 | 信号 | 说明 |
 |--------|------|------|
-| **P1 主信号** | `related_action_id` | 编辑器侧面板自动填充，强关联 |
-| **P2 辅助推断** | 名称方向词 | 仅当 no `related_action_id`（旧数据或手动编辑）时备用 |
+| **P1 主信号** | `related_action_id` | 侧栏写入，强关联。不限 `cylinder` / `valve` |
+| **P2 辅助推断** | 名称方向词 | 仅当没有 `related_action_id`（旧数据）时备用 |
 
-**判定规则 —— 分组连通算法（⚠️ 不是两两配对）：**
+**判定规则 —— 连通分量（⚠️ 不是两两配对）：**
 
 ```
-Step 1: 收集所有 type ∈ [cylinder, valve] 且 function = actuator_output 的节点
-Step 2: 构建无向图 — related_action_id 非空的节点之间加一条边
-        A.related_action_id == B.node_id → A ↔ B 连通
-Step 3: 找出所有连通分量（connected components）
-Step 4: 每个连通分量 → 只消耗 1 个 DO
+Step 1: related_action_id 指向另一个节点 → 这两步连一条边（无向）
+        不看执行机构类型
+Step 2: 找出所有连通分量
+Step 3: 一个分量 = 一台物理设备
+        · 伺服 / 电动推杆：各步勾选取并集，再按 §3.6 计一次
+        · 气缸 / 阀，以及其它「一台一个输出」的类型：1 个 DO
+        · 分量里同一种类型并成一台。一个节点上有两个执行机构、又没和别人关联 → 仍算两台
+Step 4: detections[] 仍按每条反馈各计 1 个 DI，不并进勾选
 
-示例：N5(下降)→related=null，N10(上升)→related=5，N18(再次下降)→related=5
-     三者在同一连通分量 → DO=1（而不是 N5-N10 算 1 + N18 单独算 1 = 2）
+示例 1：N5(下降)→related=null，N10(上升)→related=5，N18(再次下降)→related=5
+        三者一台 → DO=1（两两配对会把 N18 再算 1 次，变成 2）
+        N6 / N22 另一台阀 → 再 1 个 DO
+示例 2：伺服「送袋」勾了 2 极限 + 报警 DI，以及脉冲 / 方向 / 清报警 DO；
+        「回接袋位」关联到送袋，报警没勾
+        → 仍是 1 台、3 DI、3 DO（含 1 个高速脉冲 DO），不是 6/6
+        电动推杆两步关联同理：2 高速 DI + 2 DO 只算一次
+示例 3：两个伺服都没填 related_action_id → 两台
 ```
+
+程序以 `count_linked_executor_io(nodes)` 为准。返回 `devices`（台数）、`di`、`do`、`hs_di`、`hs_do`，以及 `cylinder_valve_do`（气缸和阀一共几个输出，已经按关联合并）。
 
 **没有 related_action_id 时的推断：**
-- 同名称 + 同 direction 词组（伸出/缩回、下降/上升）+ 同型号/model → 很可能是一台设备
-- 仍然推荐用 `related_action_id` 显式关联，名称推断仅做 fallback
-| indicator(alarm_output) | alarm_output | 1 DO | 指示灯 |
-| emergency_stop | safety_input | 1 DI | 急停按钮 |
+- 同名称 + 同方向词（伸出/缩回、下降/上升、送袋/回位）+ 同型号 → 很可能是一台
+- 仍建议用 `related_action_id` 写明。名称推断只是旧数据的备用
 
 ### 3.4 decision 节点重试计数（v1.4 新增）
 
@@ -371,6 +384,8 @@ THEN → 视为【同一条报警】：
 2. 脉冲，正向到头 + 反向到头 + 伺服报警，再加上发脉冲 + 方向 + 清报警 → **3 DI、3 DO**，其中 **1 个是高速脉冲 DO**。
 3. 电动推杆，两路霍尔 + 伸出 + 缩回 → **2 DI、2 DO**，其中 **2 个是高速 DI**。
 
+**同一台设备的第二步不要再加一遍。** 先按 §3.3 并成一台，勾选取并集，再把合并后的执行器交给 `count_executor_io` **一次**。送袋和回接袋位都是例子 2 → 仍是 3 DI、3 DO，不是 6/6。推杆两步都是例子 3 → 仍是 2 DI、2 DO。
+
 **旧数据（没有 `io_config.control_bus`）：**
 
 | 看到什么 | 点数 |
@@ -446,8 +461,8 @@ THEN → 视为【同一条报警】：
 
 | 你要做的事 | 看这些数据 |
 |-----------|-----------|
-| 统计 DI 总数 | 遍历 nodes：每个 `detections[]` 元素计数；再加上伺服 / 电动推杆 `io_config` 勾上的 DI（§3.6）。两笔不要重复加同一点 |
-| 统计 DO 总数 | 气缸 / 阀等：每个 `executors[]` 元素 1 DO。伺服 / 电动推杆改用 §3.6，不要再加 1 |
+| 统计 DI 总数 | 每个 `detections[]` 元素 1 个 DI；再加上同一台伺服 / 电动推杆勾选的并集（§3.3 + §3.6）。两笔不要重复加同一点 |
+| 统计 DO 总数 | 先按 §3.3 把 `related_action_id` 连在一起的节点并成一台。气缸 / 阀每台 1 DO。伺服 / 电动推杆用 §3.6，不要再加 1 |
 | 找需要脉冲点的轴 | `io_config.do_pulse=true`，或旧伺服没写 `io_config` 且 `control_mode` 含「脉冲」（算 1 个高速 DO） |
 | 知道用了几个气缸 | `devices[]`：`category=field & type=cylinder` → `quantity` 求和 |
 | 查某颗器件的权威参数 | `devices[]` 按 `device_id` 查 |
@@ -458,6 +473,7 @@ THEN → 视为【同一条报警】：
 
 ## 八、版本管理
 
-- **Schema v1.7**：本文件描述的最终结构
+- **Schema v1.8**：本文件描述的最终结构
 - Schema 变更需同时更新本文件与 `docs/SCHEMA.md`
+- v1.8 相对 v1.7：`related_action_id` 适用所有执行机构。连通的节点是同一台，勾选点取并集（§3.3）。气缸 / 阀仍是每台 1 个 DO
 - v1.7 相对 v1.6：伺服 / 电动推杆的 DI、DO 改按 `executors[].io_config` 勾选加总（§3.6）。旧节点没有该键时，数法与 v1.6 相同

@@ -15,7 +15,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from core.node_api import _clean_executor, _normalize_node  # noqa: E402
-from core.schema import SCHEMA_VERSION, count_executor_io, normalize_io_config  # noqa: E402
+from core.schema import (  # noqa: E402
+    SCHEMA_VERSION,
+    count_executor_io,
+    count_linked_executor_io,
+    normalize_io_config,
+)
 
 
 def _io(**flags):
@@ -149,7 +154,153 @@ class BagMachineReadableTest(unittest.TestCase):
             count_executor_io(executor),
             {"di": 0, "do": 1, "hs_di": 0, "hs_do": 1},
         )
-        self.assertEqual(SCHEMA_VERSION, "1.7")
+        self.assertEqual(SCHEMA_VERSION, "1.8")
+
+        # 气缸/阀按连通分量：N5/N10/N18 一台，N6/N22 一台，N16 一台。两两配对会得到 4 个 DO。
+        linked = count_linked_executor_io(normalized)
+        self.assertEqual(linked["di"], 6)
+        self.assertEqual(linked["cylinder_valve_do"], 3)
+        self.assertEqual(linked["devices"], 4)
+        self.assertEqual(linked["do"], 4)
+        self.assertEqual(linked["hs_di"], 0)
+        self.assertEqual(linked["hs_do"], 1)
+
+
+def _step(node_id, exec_type, related=None, io=None, function="actuator_output", control_mode="", detections=None, name=""):
+    executor = {"type": exec_type, "control_mode": control_mode, "parameters": {}}
+    if io is not None:
+        executor["io_config"] = io
+    return {
+        "node_id": node_id,
+        "name": name,
+        "type": "step",
+        "function": function,
+        "executors": [executor],
+        "detections": detections or [],
+        "flow": {"related_action_id": related},
+    }
+
+
+_PULSE_FULL = _io(
+    control_bus="pulse",
+    di_limit_pos=True,
+    di_limit_neg=True,
+    di_alarm=True,
+    do_pulse=True,
+    do_direction=True,
+    do_alarm_reset=True,
+)
+
+_PUSHROD_FULL = _io(
+    control_bus="",
+    hs_di_1=True,
+    hs_di_2=True,
+    do_extend=True,
+    do_retract=True,
+)
+
+
+class LinkedExecutorIoTest(unittest.TestCase):
+    def test_two_full_pulse_servos_linked_are_one_device(self):
+        # 送袋 + 回接袋位都勾满。不关联会是 6 DI / 6 DO。
+        nodes = [
+            _step(1, "servo", io=_PULSE_FULL, name="送袋"),
+            _step(2, "servo", related=1, io=_PULSE_FULL, name="回接袋位"),
+        ]
+        self.assertEqual(
+            count_linked_executor_io(nodes),
+            {"devices": 1, "di": 3, "do": 3, "hs_di": 0, "hs_do": 1, "cylinder_valve_do": 0},
+        )
+
+    def test_checked_points_are_a_union(self):
+        # 送袋勾了报警，回位没勾；回位多勾了清报警。两边都没有的点不能凭空出现。
+        # 三步串成一条链（第三步指回第二步），仍是一台，不是两两配对。
+        nodes = [
+            _step(1, "servo", name="送袋", io=_io(
+                control_bus="pulse",
+                di_limit_pos=True,
+                di_alarm=True,
+                do_pulse=True,
+            )),
+            _step(2, "servo", related=1, name="回接袋位", io=_io(
+                control_bus="pulse",
+                di_limit_neg=True,
+                do_direction=True,
+            )),
+            _step(3, "servo", related=2, name="再送一截", io=_io(
+                control_bus="pulse",
+                do_alarm_reset=True,
+            )),
+        ]
+        self.assertEqual(
+            count_linked_executor_io(nodes),
+            {"devices": 1, "di": 3, "do": 3, "hs_di": 0, "hs_do": 1, "cylinder_valve_do": 0},
+        )
+
+    def test_two_pushrods_linked_count_once(self):
+        nodes = [
+            _step(1, "electric_actuator", name="推出", io=_PUSHROD_FULL),
+            _step(2, "electric_actuator", related=1, name="收回", io=_io(
+                control_bus="",
+                hs_di_1=True,
+                do_extend=True,
+            )),
+        ]
+        self.assertEqual(
+            count_linked_executor_io(nodes),
+            {"devices": 1, "di": 2, "do": 2, "hs_di": 2, "hs_do": 0, "cylinder_valve_do": 0},
+        )
+
+    def test_unlinked_servos_stay_two_devices(self):
+        nodes = [
+            _step(1, "servo", io=_PULSE_FULL, name="送袋"),
+            _step(2, "servo", io=_PULSE_FULL, name="另一台伺服"),
+        ]
+        self.assertEqual(
+            count_linked_executor_io(nodes),
+            {"devices": 2, "di": 6, "do": 6, "hs_di": 0, "hs_do": 2, "cylinder_valve_do": 0},
+        )
+
+    def test_new_executor_type_linked_is_one_plain_do(self):
+        # 没进勾选名单的类型不用改计数函数：关联后一台、1 个输出。
+        nodes = [
+            _step(1, "conveyor", name="正转"),
+            _step(2, "conveyor", related=1, name="反转"),
+        ]
+        got = count_linked_executor_io(nodes)
+        self.assertEqual(got["devices"], 1)
+        self.assertEqual(got["do"], 1)
+        self.assertEqual(got["di"], 0)
+        self.assertEqual(got["cylinder_valve_do"], 0)
+
+    def test_cylinder_chain_and_valve_pair_stay_one_do_each(self):
+        nodes = [
+            _step(5, "cylinder", name="下降", detections=[{
+                "type": "磁性开关", "signal_type": "DI常开", "signal_alias": "下降到位",
+            }]),
+            _step(10, "cylinder", related=5, name="上升"),
+            _step(18, "cylinder", related=5, name="再下降", detections=[{
+                "type": "磁性开关", "signal_type": "DI常开", "signal_alias": "再次到位",
+            }]),
+            _step(6, "valve", name="吸住"),
+            _step(22, "valve", related=6, name="松开"),
+        ]
+        got = count_linked_executor_io(nodes)
+        self.assertEqual(got["devices"], 2)
+        self.assertEqual(got["do"], 2)
+        self.assertEqual(got["cylinder_valve_do"], 2)
+        self.assertEqual(got["di"], 2)
+
+    def test_linked_legacy_pulse_servos_are_one_high_speed_do(self):
+        nodes = [
+            _step(1, "servo", control_mode="脉冲控制", function="other", name="送袋"),
+            _step(2, "servo", related=1, control_mode="脉冲控制", name="回位"),
+        ]
+        got = count_linked_executor_io(nodes)
+        self.assertEqual(got["devices"], 1)
+        self.assertEqual(got["di"], 0)
+        self.assertEqual(got["do"], 1)
+        self.assertEqual(got["hs_do"], 1)
 
 
 class JsParityTest(unittest.TestCase):
