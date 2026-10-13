@@ -19,6 +19,7 @@ from core.schema import (  # noqa: E402
     SCHEMA_VERSION,
     count_executor_io,
     count_linked_executor_io,
+    inherits_linked_detection,
     normalize_io_config,
 )
 
@@ -154,9 +155,25 @@ class BagMachineReadableTest(unittest.TestCase):
             count_executor_io(executor),
             {"di": 0, "do": 1, "hs_di": 0, "hs_do": 1},
         )
-        self.assertEqual(SCHEMA_VERSION, "1.8")
+        self.assertEqual(SCHEMA_VERSION, "1.9")
 
         # 气缸/阀按连通分量：N5/N10/N18 一台，N6/N22 一台，N16 一台。两两配对会得到 4 个 DO。
+        # v1.9 方向：#10 上升 = 反方向；#18 再次下降 = 同方向（沿用 #5，自己没有检测）；
+        # #22 松开袋子相对 #6 吸住 = 反方向。这三步 detections 都是空的，所以 DI 仍是 6。
+        by_id = {node["node_id"]: node for node in normalized}
+        self.assertEqual(by_id[10]["flow"]["action_direction"], "reverse")
+        self.assertIsNone(by_id[10]["flow"]["same_position"])
+        self.assertEqual(by_id[10]["executors"][0]["type"], "cylinder")
+        self.assertEqual(by_id[18]["flow"]["action_direction"], "same")
+        self.assertIsNone(by_id[18]["flow"]["same_position"])
+        self.assertEqual(by_id[18]["detections"], [])
+        self.assertEqual(by_id[18]["executors"][0]["type"], "cylinder")
+        self.assertTrue(inherits_linked_detection(by_id[18]))
+        self.assertFalse(inherits_linked_detection(by_id[10]))
+        self.assertEqual(by_id[22]["flow"]["action_direction"], "reverse")
+        self.assertEqual(by_id[22]["executors"][0]["type"], "valve")
+        self.assertFalse(inherits_linked_detection(by_id[22]))
+        self.assertEqual(by_id[5]["detections"][0]["signal_alias"], "取袋气缸下降到位")
         linked = count_linked_executor_io(normalized)
         self.assertEqual(linked["di"], 6)
         self.assertEqual(linked["cylinder_valve_do"], 3)
@@ -166,10 +183,15 @@ class BagMachineReadableTest(unittest.TestCase):
         self.assertEqual(linked["hs_do"], 1)
 
 
-def _step(node_id, exec_type, related=None, io=None, function="actuator_output", control_mode="", detections=None, name=""):
+def _step(node_id, exec_type, related=None, io=None, function="actuator_output", control_mode="", detections=None, name="", direction=None, same_position=None):
     executor = {"type": exec_type, "control_mode": control_mode, "parameters": {}}
     if io is not None:
         executor["io_config"] = io
+    flow = {"related_action_id": related}
+    if direction is not None:
+        flow["action_direction"] = direction
+    if same_position is not None:
+        flow["same_position"] = same_position
     return {
         "node_id": node_id,
         "name": name,
@@ -177,8 +199,12 @@ def _step(node_id, exec_type, related=None, io=None, function="actuator_output",
         "function": function,
         "executors": [executor],
         "detections": detections or [],
-        "flow": {"related_action_id": related},
+        "flow": flow,
     }
+
+
+def _det(alias):
+    return {"type": "磁性开关", "signal_type": "DI常开", "signal_alias": alias}
 
 
 _PULSE_FULL = _io(
@@ -302,6 +328,66 @@ class LinkedExecutorIoTest(unittest.TestCase):
         self.assertEqual(got["do"], 1)
         self.assertEqual(got["hs_do"], 1)
 
+    def test_same_direction_reuses_detection_and_keeps_the_copy(self):
+        # 再次下降自己也抄了一条检测。同方向沿用 #5，DI 只计 1。数组不许被计数清掉。
+        nodes = [
+            _step(5, "cylinder", name="下降", detections=[_det("下降到位")]),
+            _step(18, "cylinder", related=5, name="再下降", direction="same", detections=[_det("再下降到位")]),
+        ]
+        before = json.loads(json.dumps(nodes))
+        got = count_linked_executor_io(nodes)
+        self.assertEqual(got["di"], 1)
+        self.assertEqual(got["do"], 1)
+        self.assertEqual(nodes, before)
+        self.assertEqual(nodes[1]["executors"][0]["type"], "cylinder")
+        self.assertEqual(len(nodes[1]["detections"]), 1)
+        self.assertTrue(inherits_linked_detection(nodes[1]))
+
+    def test_reverse_counts_each_detection(self):
+        nodes = [
+            _step(5, "cylinder", name="下降", detections=[_det("下降到位")]),
+            _step(10, "cylinder", related=5, name="上升", direction="reverse", detections=[_det("上升到位")]),
+        ]
+        got = count_linked_executor_io(nodes)
+        self.assertEqual(got["di"], 2)
+        self.assertEqual(got["do"], 1)
+        self.assertFalse(inherits_linked_detection(nodes[1]))
+        self.assertEqual(len(nodes[1]["detections"]), 1)
+
+    def test_servo_same_position_detection_not_counted_twice(self):
+        nodes = [
+            _step(1, "servo", name="送袋", io=_PULSE_FULL, detections=[_det("接袋位")]),
+            _step(2, "servo", related=1, name="再送", direction="same", same_position=True, io=_PULSE_FULL, detections=[_det("接袋位")]),
+        ]
+        before = json.loads(json.dumps(nodes))
+        got = count_linked_executor_io(nodes)
+        # 勾选 3 DI 取并集，检测只计送袋那一条。
+        self.assertEqual(got, {"devices": 1, "di": 4, "do": 3, "hs_di": 0, "hs_do": 1, "cylinder_valve_do": 0})
+        self.assertEqual(nodes, before)
+
+    def test_servo_other_position_counts_its_own_detection(self):
+        nodes = [
+            _step(1, "servo", name="送袋", io=_PULSE_FULL, detections=[_det("接袋位")]),
+            _step(2, "servo", related=1, name="放到另一处", direction="same", same_position=False, io=_PULSE_FULL, detections=[_det("放袋位")]),
+        ]
+        got = count_linked_executor_io(nodes)
+        self.assertEqual(got["di"], 5)
+        self.assertEqual(got["devices"], 1)
+        self.assertEqual(len(nodes[1]["detections"]), 1)
+
+    def test_pushrod_same_and_other_position(self):
+        same = [
+            _step(1, "electric_actuator", name="推出", io=_PUSHROD_FULL, detections=[_det("伸出位")]),
+            _step(2, "electric_actuator", related=1, name="再推", direction="same", same_position=True, io=_PUSHROD_FULL, detections=[_det("伸出位")]),
+        ]
+        other = [
+            _step(1, "electric_actuator", name="推出", io=_PUSHROD_FULL, detections=[_det("伸出位")]),
+            _step(2, "electric_actuator", related=1, name="推到另一处", direction="same", same_position=False, io=_PUSHROD_FULL, detections=[_det("中位")]),
+        ]
+        self.assertEqual(count_linked_executor_io(same)["di"], 3)
+        self.assertEqual(count_linked_executor_io(other)["di"], 4)
+        self.assertEqual(len(same[1]["detections"]), 1)
+
 
 class JsParityTest(unittest.TestCase):
     def test_browser_helper_matches_the_three_examples(self):
@@ -341,6 +427,98 @@ if (!kept || kept.control_bus !== "pulse" || kept.do_pulse !== false) {
   console.error("explicit pulse must stay", JSON.stringify(kept));
   process.exit(1);
 }
+"""
+        result = subprocess.run(
+            ["node", "-e", script],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+
+    def test_panel_hides_sections_without_clearing_lists(self):
+        script = r"""
+const fs = require("fs");
+const vm = require("vm");
+const context = {
+  console,
+  setTimeout,
+  clearTimeout,
+  document: {
+    readyState: "loading",
+    addEventListener() {},
+    getElementById() { return null; },
+    querySelector() { return null; },
+    createElement() { return { style: {}, appendChild() {}, setAttribute() {}, classList: { toggle() {} } }; }
+  }
+};
+context.window = context;
+context.globalThis = context;
+vm.createContext(context);
+vm.runInContext(fs.readFileSync("static/js/executor-io.js", "utf8"), context);
+vm.runInContext(fs.readFileSync("static/js/editor.js", "utf8"), context);
+
+function ruleOf(node) { return context.sectionRuleFor(node); }
+function must(cond, label) {
+  if (!cond) { console.error(label); process.exit(1); }
+}
+["direction", "samePosition", "exec", "detect", "function", "fail", "timeout"].forEach(function (id) {
+  const row = context.panelSectionById(id);
+  must(row && row.preserve === true, id + " must preserve data when hidden");
+});
+
+const cylinder = {
+  type: "step",
+  function: "actuator_output",
+  executors: [{ type: "cylinder", model: "ABC", control_mode: "单电控" }],
+  detections: [{ type: "磁性开关", signal_type: "DI常开", signal_alias: "再下降" }],
+  flow: { related_action_id: 5, action_direction: "same", same_position: null }
+};
+let rule = ruleOf(cylinder);
+must(rule.fn === false && rule.exec === false && rule.det === false, "same cylinder hides role, executor, detection");
+must(rule.direction === true && rule.samePosition === false && rule.related === true, "same cylinder shows direction");
+must(rule.fail === true && rule.timeout === true && rule.alarm === true, "linked step keeps fail, timeout, alarm");
+
+const keptExec = context.keepHiddenList(false, [], cylinder.executors);
+const keptDet = context.keepHiddenList(false, [], cylinder.detections);
+must(keptExec.length === 1 && keptExec[0].model === "ABC", "hidden executor list is the memory copy");
+must(keptDet.length === 1 && keptDet[0].signal_alias === "再下降", "hidden detection list is the memory copy");
+must(cylinder.executors.length === 1 && cylinder.detections.length === 1, "keepHiddenList does not empty the node");
+
+rule = ruleOf(Object.assign({}, cylinder, { flow: { related_action_id: 5, action_direction: "reverse", same_position: true } }));
+must(rule.det === true && rule.exec === false && rule.samePosition === false, "reverse shows detection and does not ask position");
+
+const servoSame = {
+  type: "step", function: "actuator_output",
+  executors: [{ type: "servo" }],
+  detections: [{ type: "光电", signal_type: "DI常开", signal_alias: "位" }],
+  flow: { related_action_id: 1, action_direction: "same", same_position: true }
+};
+rule = ruleOf(servoSame);
+must(rule.det === false && rule.samePosition === true && rule.exec === false, "servo same place hides detection");
+servoSame.flow = { related_action_id: 1, action_direction: "same", same_position: false };
+rule = ruleOf(servoSame);
+must(rule.det === true && rule.samePosition === true, "servo other place shows detection");
+
+const decision = {
+  type: "decision", function: "status_feedback",
+  executors: [], detections: [{ type: "压力开关", signal_type: "DI常开", signal_alias: "压力" }],
+  flow: { related_action_id: null, max_retry_count: 3 }
+};
+rule = ruleOf(decision);
+must(rule.related === false && rule.det === true && rule.retry === true, "decision hides link, keeps detection and retry");
+must(rule.alarm === true, "alarm stays on non-structure blocks");
+
+const merged = {
+  type: "merge", function: "actuator_output",
+  executors: [{ type: "cylinder", model: "ABC" }],
+  detections: [{ type: "磁性开关", signal_alias: "还在", signal_type: "DI常开" }],
+  flow: { related_action_id: 5, action_direction: "reverse", on_fail_action: "alarm_stop", timeout_ms: 5000 }
+};
+rule = ruleOf(merged);
+must(rule.fail === false && rule.timeout === false && rule.structLinkedLine === true, "structure hides fail/timeout and keeps the link line");
+must(rule.exec === false && rule.det === false && merged.executors.length === 1, "structure hide does not drop executors");
 """
         result = subprocess.run(
             ["node", "-e", script],

@@ -38,11 +38,11 @@
         <aside class="toolbar">
           <h3>元件库</h3>
           <!-- 符号与画布形状一一对应（v1.4：merge 改圆角矩形、branch 改三角、新增 decision 菱形） -->
-          <div class="tool-item" data-type="step">▭ Step</div>
-          <div class="tool-item" data-type="merge">▢ Merge</div>
-          <div class="tool-item" data-type="branch">▶ Branch</div>
-          <div class="tool-item" data-type="end">■ End</div>
-          <div class="tool-item" data-type="decision">◆ Decision</div>
+          <div class="tool-item" data-type="step">▭ 步骤</div>
+          <div class="tool-item" data-type="merge">▢ 汇合</div>
+          <div class="tool-item" data-type="branch">▶ 分支</div>
+          <div class="tool-item" data-type="end">■ 结束</div>
+          <div class="tool-item" data-type="decision">◆ 判断</div>
 
           <!-- phase3-update2-007：视图操作 -->
           <h3 class="toolbar-h3-gap">视图</h3>
@@ -94,11 +94,11 @@
             <input type="text" id="prop-name" />
             <label>类型</label>
             <select id="prop-type">
-              <option value="step">Step</option>
-              <option value="merge">Merge</option>
-              <option value="branch">Branch</option>
-              <option value="end">End</option>
-              <option value="decision">Decision（判断）</option>
+              <option value="step">步骤</option>
+              <option value="merge">汇合</option>
+              <option value="branch">分支</option>
+              <option value="end">结束</option>
+              <option value="decision">判断</option>
             </select>
             <label>备注</label>
             <textarea id="prop-notes" rows="4"></textarea>
@@ -110,7 +110,7 @@
 
             <!-- 结构节点说明（phase3-update2-001）：merge/branch/end 不承载物理器件 -->
             <div id="node-role-hint" class="node-role-hint" style="display:none;">
-              该节点是流程结构节点（Merge / Branch / End），只描述流程走向、不承载电气器件，因此没有信号角色 / 执行机构 / 检测元件。
+              这是汇合、分支或结束，只表示流程怎么走，不填电气器件，所以没有信号角色、执行机构和检测元件。
             </div>
 
             <!-- 关联动作：任何执行机构都能指回前面某一步，算同一台设备。
@@ -122,12 +122,30 @@
                 <option value="">无</option>
               </select>
               <small id="related-action-hint" class="related-action-hint">选前面已经做过的一步。这一步和它算同一台设备，类型、型号、控制方式会跟着带过来。哪种执行机构都能选。</small>
+              <div id="action-direction-section" style="display:none;">
+                <label for="action-direction">动作方向</label>
+                <select id="action-direction">
+                  <option value="">请选择（必填）</option>
+                  <option value="same">同方向（再次执行）</option>
+                  <option value="reverse">反方向（复位/返回）</option>
+                </select>
+                <small id="action-direction-hint" class="related-action-hint"></small>
+              </div>
+              <div id="same-position-section" style="display:none;">
+                <label for="same-position">是否同一位置</label>
+                <select id="same-position">
+                  <option value="">请选择</option>
+                  <option value="yes">是，还在刚才那个位置</option>
+                  <option value="no">否，换了一个位置</option>
+                </select>
+                <small>同一位置就用前面那一步的检测，输入点不重复算。换了位置要自己填检测。</small>
+              </div>
             </div>
 
             <!-- 信号角色（phase3-update） -->
             <div id="function-section">
               <h4>信号角色</h4>
-              <label for="prop-function">Function</label>
+              <label for="prop-function">信号角色</label>
               <select id="prop-function">
                 <option value="other" selected>其他</option>
                 <option value="actuator_output">执行动作（DO）</option>
@@ -189,11 +207,13 @@
               <div id="flow-retry-section" style="display:none;">
                 <label for="flow-max-retry">重试上限（次）</label>
                 <input type="number" id="flow-max-retry" min="0" step="1" placeholder="留空 = 不限次" />
-                <small>仅 <b>判断（Decision）</b> 节点用：填了次数，Agent 会生成计数逻辑，到点报警而不是无限重试。</small>
+                <small>仅 <b>判断</b> 块用：填了次数，到点就报警，不会无限重试。</small>
               </div>
 
-              <label for="flow-timeout-ms">超时（毫秒）</label>
-              <input type="number" id="flow-timeout-ms" value="5000" min="100" step="100" />
+              <div id="flow-timeout-section">
+                <label for="flow-timeout-ms">超时（毫秒）</label>
+                <input type="number" id="flow-timeout-ms" value="5000" min="100" step="100" />
+              </div>
 
               <!-- v1.6：报警内容 —— 同一条报警的「参考信息」。
                    ⚠️ 它**不代表这个节点一定要配 DO 输出点**：报警有时只是给下游 Agent
