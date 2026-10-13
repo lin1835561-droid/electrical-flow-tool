@@ -1,3 +1,57 @@
+/* ================================================================
+   设计令牌（taste-skill 轻微优化，2026-10-12）
+   目的：把原先散装的硬编码色归一 —— 同一语义只留一个值。
+   层级：--bg-panel（侧栏） < --bg-raised（顶栏/弹窗/卡片） < --bg-canvas（画布）
+   注意：画布内的连线语义色（引线绿 / 失败红 / 手柄绿）不在此表内，
+        它们由 svg-render.js 的 CONN_COLOR_SUCCESS / CONN_COLOR_FAIL 控制，
+        本次刻意保持原样。
+   ================================================================ */
+:root {
+  /* 背景层级 */
+  --bg-panel:      #1e1e1e;   /* 左右侧栏 */
+  --bg-raised:     #252526;   /* 顶栏 / 弹窗 / 卡片 */
+  --bg-canvas:     #2d2d2d;   /* 画布底 */
+  --bg-input:      #2a2a2a;   /* 输入框 / 表格头 */
+  --bg-btn:        #3a3a3a;   /* 中性按钮底 */
+  --bg-btn-hover:  #4a4a4a;   /* 中性按钮悬停 */
+  --bg-hover:      #303030;   /* 列表行悬停 */
+
+  /* 描边：2 档 */
+  --line:          #3a3a3a;
+  --line-strong:   #4a4a4a;
+
+  /* 文字：3 档，最弱那档也已过 WCAG AA 4.5:1 */
+  --text-0:        #ffffff;   /* 标题 / 按钮文字 */
+  --text-1:        #e6e6e6;   /* 正文 */
+  --text-2:        #9d9d9d;   /* 次要 / 标签 */
+  --text-3:        #8f8f8f;   /* 弱提示（原 #6f6f6f 在深底上只有 3.3:1） */
+
+  /* 主色：蓝 */
+  --accent:        #2f6fe0;   /* 原 #007aff，白字 4.02:1 → 现 4.70:1 */
+  --accent-hover:  #1a8cff;
+  --accent-glow:   rgba(47, 111, 224, 0.9);
+
+  /* 语义色 */
+  --ok:            #31833a;   /* 执行类按钮底（原 #28a745，白字 3.13:1 → 现 4.73:1） */
+  --ok-hover:      #3d9b47;
+  --danger:        #8a3b3b;   /* 危险按钮底（原值，白字 7.58:1 已达标） */
+  --danger-hover:  #a34545;
+
+  /* 状态色（区块淡底 + 琥珀） */
+  --warn:          #8a7a3b;
+  --danger-tint:   rgba(138, 59, 59, 0.12);
+  --warn-tint:     rgba(138, 122, 59, 0.12);
+
+  /* 圆角：标签 4 / 控件 6 / 面 8 */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+
+  /* 阴影：两档，去掉纯黑重影 */
+  --sh-1: 0 4px 14px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.24);
+  --sh-2: 0 12px 32px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
 /* 电气流程工具 —— 深色主题样式（phase3-003）
    三栏 Flexbox 布局：工具面板 / SVG 画布 / 属性面板 */
 
@@ -8,8 +62,8 @@ html, body {
   padding: 0;
   height: 100%;
   overflow: hidden;
-  background: #1e1e1e;
-  color: #e6e6e6;
+  background: var(--bg-panel);
+  color: var(--text-1);
   font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", Arial, sans-serif;
   font-size: 14px;
 }
@@ -28,12 +82,12 @@ html, body {
   display: flex;
   align-items: center;
   padding: 0 16px;
-  background: #252526;
-  color: #ffffff;
+  background: var(--bg-raised);
+  color: var(--text-0);
   font-size: 16px;
   font-weight: 600;
   letter-spacing: 1px;
-  border-bottom: 1px solid #3a3a3a;
+  border-bottom: 1px solid var(--line);
 }
 
 .workspace {
@@ -47,18 +101,18 @@ html, body {
 .toolbar {
   flex: 0 0 180px;
   width: 180px;
-  background: #1e1e1e;
-  color: #ffffff;
+  background: var(--bg-panel);
+  color: var(--text-0);
   padding: 12px;
   overflow-y: auto;
-  border-right: 1px solid #3a3a3a;
+  border-right: 1px solid var(--line);
 }
 
 .toolbar h3 {
   margin: 0 0 12px;
   font-size: 13px;
   font-weight: 600;
-  color: #9d9d9d;
+  color: var(--text-2);
   text-transform: uppercase;
   letter-spacing: 1px;
 }
@@ -66,19 +120,19 @@ html, body {
 .tool-item {
   padding: 10px 12px;
   margin-bottom: 8px;
-  border: 1px solid #3a3a3a;
-  border-radius: 4px;
-  background: #2a2a2a;
-  color: #e6e6e6;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  color: var(--text-1);
   cursor: grab;
   user-select: none;
   transition: background 0.15s, border-color 0.15s;
 }
 
 .tool-item:hover {
-  background: #37373d;
-  border-color: #007aff;
-  color: #ffffff;
+  background: var(--bg-hover);
+  border-color: var(--accent);
+  color: var(--text-0);
 }
 
 .tool-item:active {
@@ -89,7 +143,7 @@ html, body {
 
 .canvas-container {
   flex: 1 1 auto;
-  background: #2d2d2d;
+  background: var(--bg-canvas);
   overflow: auto;
   position: relative;
   min-width: 0;
@@ -120,7 +174,7 @@ html, body {
   margin: 0 0 8px;
   font-size: 11px;
   line-height: 1.7;
-  color: #9a9a9a;
+  color: var(--text-2);
 }
 
 .toolbar-btn {
@@ -128,20 +182,20 @@ html, body {
   width: 100%;
   padding: 6px 8px;
   font-size: 12px;
-  color: #e0e0e0;
-  background: #3a3a3a;
-  border: 1px solid #4a4a4a;
-  border-radius: 4px;
+  color: var(--text-1);
+  background: var(--bg-btn);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
   cursor: pointer;
 }
 
 .toolbar-btn:hover {
-  background: #454545;
-  border-color: #5a5a5a;
+  background: var(--bg-btn-hover);
+  border-color: var(--line-strong);
 }
 
 .toolbar-btn:active {
-  background: #2f2f2f;
+  filter: brightness(0.88);
 }
 
 /* ---------------- 右侧属性面板 ---------------- */
@@ -149,24 +203,24 @@ html, body {
 .properties-panel {
   flex: 0 0 260px;
   width: 260px;
-  background: #1e1e1e;
-  color: #dddddd;
+  background: var(--bg-panel);
+  color: var(--text-1);
   padding: 12px;
   overflow-y: auto;
-  border-left: 1px solid #3a3a3a;
+  border-left: 1px solid var(--line);
 }
 
 .properties-panel h3 {
   margin: 0 0 12px;
   font-size: 13px;
   font-weight: 600;
-  color: #9d9d9d;
+  color: var(--text-2);
   text-transform: uppercase;
   letter-spacing: 1px;
 }
 
 .no-selection {
-  color: #6f6f6f;
+  color: var(--text-3);
   font-size: 13px;
   margin: 0;
 }
@@ -175,7 +229,7 @@ html, body {
   display: block;
   margin: 10px 0 4px;
   font-size: 12px;
-  color: #9d9d9d;
+  color: var(--text-2);
 }
 
 .properties-panel input[type="text"],
@@ -183,10 +237,10 @@ html, body {
 .properties-panel textarea {
   width: 100%;
   padding: 6px 8px;
-  background: #2a2a2a;
-  color: #e6e6e6;
-  border: 1px solid #3a3a3a;
-  border-radius: 4px;
+  background: var(--bg-input);
+  color: var(--text-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
   font-family: inherit;
   font-size: 13px;
   resize: vertical;
@@ -196,7 +250,7 @@ html, body {
 .properties-panel select:focus,
 .properties-panel textarea:focus {
   outline: none;
-  border-color: #007aff;
+  border-color: var(--accent);
 }
 
 .properties-panel button {
@@ -204,7 +258,7 @@ html, body {
   margin-top: 10px;
   padding: 8px 10px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   font-family: inherit;
   font-size: 13px;
   cursor: pointer;
@@ -214,19 +268,19 @@ html, body {
 /* phase3-update2-018：.btn-save 已随「保存」按钮一并删除（全字段自动落库） */
 
 .btn-delete {
-  background: #3a3a3a;
+  background: var(--bg-btn);
   color: #ff6b6b;
 }
 
-.btn-delete:hover { background: #4a4a4a; }
+.btn-delete:hover { background: var(--bg-btn-hover); }
 
 /* v1.5：复制此块 —— 与删除同为「次级操作」，用中性灰底，不去抢保存按钮的视觉 */
 .btn-copy {
-  background: #333a44;
-  color: #c9d4e3;
+  background: var(--bg-raised);
+  color: var(--text-2);
 }
 
-.btn-copy:hover { background: #3f4854; }
+.btn-copy:hover { background: var(--bg-btn-hover); }
 
 /* ---------------- 底部状态栏 ---------------- */
 
@@ -236,8 +290,8 @@ html, body {
   display: flex;
   align-items: center;
   padding: 0 12px;
-  background: #007acc;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--text-0);
   font-size: 12px;
   letter-spacing: 0.5px;
 }
@@ -270,9 +324,9 @@ html, body {
 
 /* 选中态：蓝色描边 + 外发光 */
 .node.selected .node-shape {
-  stroke: #007aff;
+  stroke: var(--accent);
   stroke-width: 2.5;
-  filter: drop-shadow(0 0 6px rgba(0, 122, 255, 0.9));
+  filter: drop-shadow(0 0 6px var(--accent-glow));
 }
 
 .node.selected .node-label {
@@ -281,7 +335,7 @@ html, body {
 
 .selection-outline {
   fill: none;
-  stroke: #007aff;
+  stroke: var(--accent);
   stroke-width: 1.5;
   stroke-dasharray: 4 3;
   pointer-events: none;
@@ -294,7 +348,7 @@ html, body {
 
 #connection-section {
   margin-top: 14px;
-  border-top: 1px solid #3a3a3a;
+  border-top: 1px solid var(--line);
   padding-top: 10px;
 }
 
@@ -302,17 +356,17 @@ html, body {
   margin: 0 0 8px;
   font-size: 12px;
   font-weight: 600;
-  color: #9d9d9d;
+  color: var(--text-2);
   text-transform: uppercase;
   letter-spacing: 1px;
 }
 
 .btn-add-conn {
-  background: #28a745;
-  color: #ffffff;
+  background: var(--ok);
+  color: var(--text-0);
 }
 
-.btn-add-conn:hover { background: #34c759; }
+.btn-add-conn:hover { background: var(--ok-hover); }
 
 /* phase3-update2-018：.conn-empty / .conn-row / .conn-row-text / .conn-row-del /
    #connections-list / #connection-section hr 已随出线列表一并删除 */
@@ -321,7 +375,7 @@ html, body {
 
 #flow-section {
   margin-top: 14px;
-  border-top: 1px solid #3a3a3a;
+  border-top: 1px solid var(--line);
   padding-top: 10px;
 }
 
@@ -330,24 +384,24 @@ html, body {
   margin-top: 4px;
   font-size: 11px;
   line-height: 1.4;
-  color: #9d9d9d;
+  color: var(--text-2);
 }
 
 /* number 输入框复用 text 输入框的观感（上面只写了 input[type="text"]） */
 #flow-section input[type="number"] {
   width: 100%;
   padding: 6px 8px;
-  background: #2a2a2a;
-  color: #e6e6e6;
-  border: 1px solid #3a3a3a;
-  border-radius: 4px;
+  background: var(--bg-input);
+  color: var(--text-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
   font-family: inherit;
   font-size: 13px;
 }
 
 #flow-section input[type="number"]:focus {
   outline: none;
-  border-color: #007aff;
+  border-color: var(--accent);
 }
 
 /* phase3-update2-018：.btn-save-flow 已随「保存流程」按钮一并删除（flow 各控件自动落库） */
@@ -356,9 +410,9 @@ html, body {
 #flow-fail-section {
   margin-top: 10px;
   padding: 8px;
-  border: 1px solid #8a3b3b;
-  border-radius: 4px;
-  background: rgba(138, 59, 59, 0.12);
+  border: 1px solid var(--danger);
+  border-radius: var(--r-sm);
+  background: var(--danger-tint);
 }
 
 #flow-fail-section label {
@@ -370,9 +424,9 @@ html, body {
 #flow-alarm-section {
   margin-top: 10px;
   padding: 8px;
-  border: 1px solid #8a7a3b;
-  border-radius: 4px;
-  background: rgba(138, 122, 59, 0.12);
+  border: 1px solid var(--warn);
+  border-radius: var(--r-sm);
+  background: var(--warn-tint);
 }
 
 #flow-alarm-section label {
@@ -406,24 +460,24 @@ html, body {
   padding: 5px 8px;
   font-size: 11px;
   white-space: nowrap;
-  background: #3a3a3a;
+  background: var(--bg-btn);
   color: #d8cfa6;
   border: 1px solid #6d6238;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   cursor: pointer;
 }
 
-#flow-alarm-pick:hover { background: #4a4a4a; }
+#flow-alarm-pick:hover { background: var(--bg-btn-hover); }
 
 /* 标题上的「可选」小标 —— 常驻显示时提醒它不是必填 */
 .opt-tag {
   display: inline-block;
   margin-left: 4px;
   padding: 0 5px;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   font-size: 10px;
   font-weight: normal;
-  color: #9a9a9a;
+  color: var(--text-2);
   background: rgba(255, 255, 255, 0.08);
 }
 
@@ -431,7 +485,7 @@ html, body {
 .alarm-echo {
   display: block;
   margin-top: 4px;
-  color: #9a9a9a;
+  color: var(--text-2);
 }
 
 .alarm-echo.alarm-echo-ok { color: #7fc97f; }
@@ -534,13 +588,13 @@ html, body {
 
 /* 连线选中态高亮 */
 .connection.selected .connection-path {
-  stroke: #007aff;
+  stroke: var(--accent);
   stroke-width: 2.5;
-  filter: drop-shadow(0 0 5px rgba(0, 122, 255, 0.9));
+  filter: drop-shadow(0 0 5px var(--accent-glow));
 }
 
 .connection.selected .connection-label {
-  fill: #007aff;
+  fill: var(--accent);
 }
 
 /* ---------------- 连线类型选择弹窗 ---------------- */
@@ -551,16 +605,16 @@ html, body {
   z-index: 100;
   min-width: 132px;
   padding: 8px;
-  background: #252526;
-  border: 1px solid #3a3a3a;
-  border-radius: 6px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-1);
 }
 
 #conn-type-popup .conn-type-title {
   margin-bottom: 6px;
   font-size: 11px;
-  color: #9d9d9d;
+  color: var(--text-2);
 }
 
 #conn-type-popup button {
@@ -569,17 +623,17 @@ html, body {
   margin-top: 6px;
   padding: 6px 8px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   font-family: inherit;
   font-size: 12px;
-  color: #ffffff;
+  color: var(--text-0);
   cursor: pointer;
 }
 
-#conn-type-popup .conn-type-success { background: #007aff; }
-#conn-type-popup .conn-type-success:hover { background: #1a8cff; }
-#conn-type-popup .conn-type-fail { background: #8a3b3b; }
-#conn-type-popup .conn-type-fail:hover { background: #a34545; }
+#conn-type-popup .conn-type-success { background: var(--accent); }
+#conn-type-popup .conn-type-success:hover { background: var(--accent-hover); }
+#conn-type-popup .conn-type-fail { background: var(--danger); }
+#conn-type-popup .conn-type-fail:hover { background: var(--danger-hover); }
 
 /* ---------------- Header 动作按钮（phase3-006） ---------------- */
 
@@ -587,22 +641,29 @@ html, body {
   flex: 0 0 auto;
 }
 
+/* taste-skill 优化：原来每个按钮都写了 margin-left:auto，
+   于是 4 个按钮把顶栏的空白均分掉、均匀撒在标题右侧，既不成组也没有重心。
+   改为「按钮之间 8px，只有第一个吃下左侧留白」—— 整组贴右，标题独占左边。 */
 .header-btn {
-  margin-left: auto;
-  padding: 5px 12px;
-  border: 1px solid #007aff;
-  border-radius: 4px;
-  background: #007aff;
-  color: #ffffff;
+  margin-left: 8px;
+  padding: 6px 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: var(--accent);
+  color: var(--text-0);
   font-family: inherit;
   font-size: 12px;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
 
+.header-btn:first-of-type {
+  margin-left: auto;
+}
+
 .header-btn:hover {
-  background: #1a8cff;
-  border-color: #1a8cff;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 /* ---------------- BOM 物料清单（phase3-006） ---------------- */
@@ -628,10 +689,10 @@ html, body {
   max-width: 900px;
   max-height: 100%;
   padding: 16px;
-  background: #252526;
-  border: 1px solid #3a3a3a;
-  border-radius: 8px;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-2);
 }
 
 .bom-header {
@@ -639,13 +700,13 @@ html, body {
   align-items: center;
   gap: 12px;
   padding-bottom: 10px;
-  border-bottom: 1px solid #3a3a3a;
+  border-bottom: 1px solid var(--line);
 }
 
 .bom-title {
   font-size: 15px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--text-0);
   letter-spacing: 0.5px;
 }
 
@@ -660,33 +721,33 @@ html, body {
   margin: 0;
   padding: 6px 12px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   font-family: inherit;
   font-size: 12px;
-  color: #ffffff;
+  color: var(--text-0);
   cursor: pointer;
   transition: background 0.15s;
 }
 
-.btn-bom-refresh { background: #3a3a3a; color: #dddddd !important; }
-.btn-bom-refresh:hover { background: #4a4a4a; }
-.btn-bom-export { background: #28a745; }
-.btn-bom-export:hover { background: #34c759; }
-.btn-bom-close { background: #8a3b3b; }
-.btn-bom-close:hover { background: #a34545; }
+.btn-bom-refresh { background: var(--bg-btn); color: var(--text-2) !important; }
+.btn-bom-refresh:hover { background: var(--bg-btn-hover); }
+.btn-bom-export { background: var(--ok); }
+.btn-bom-export:hover { background: var(--ok-hover); }
+.btn-bom-close { background: var(--danger); }
+.btn-bom-close:hover { background: var(--danger-hover); }
 
 .bom-summary {
   padding: 10px 2px;
   font-size: 12px;
-  color: #9d9d9d;
+  color: var(--text-2);
 }
 
 .bom-table-wrap {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  border: 1px solid #3a3a3a;
-  border-radius: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
 }
 
 #bom-table {
@@ -700,19 +761,19 @@ html, body {
   top: 0;
   z-index: 1;
   padding: 8px 10px;
-  background: #2a2a2a;
-  color: #9d9d9d;
+  background: var(--bg-input);
+  color: var(--text-2);
   font-size: 12px;
   font-weight: 600;
   text-align: left;
   white-space: nowrap;
-  border-bottom: 1px solid #3a3a3a;
+  border-bottom: 1px solid var(--line);
 }
 
 #bom-table td {
   padding: 7px 10px;
-  color: #e6e6e6;
-  border-bottom: 1px solid #303030;
+  color: var(--text-1);
+  border-bottom: 1px solid var(--line);
   vertical-align: top;
   word-break: break-all;
 }
@@ -720,22 +781,22 @@ html, body {
 /* 分组标题行：类型 + 小计 */
 .bom-group-row td {
   padding: 6px 10px;
-  background: #2c2c2c;
-  color: #4da3ff;
+  background: var(--bg-raised);
+  color: var(--accent-hover);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.5px;
-  border-bottom: 1px solid #3a3a3a;
+  border-bottom: 1px solid var(--line);
 }
 
 .bom-row:hover td {
-  background: #303030;
+  background: var(--bg-hover);
 }
 
 #bom-table .bom-num {
   width: 56px;
   text-align: right;
-  color: #9d9d9d;
+  color: var(--text-2);
   white-space: nowrap;
 }
 
@@ -752,7 +813,7 @@ html, body {
 .bom-empty {
   padding: 22px !important;
   text-align: center;
-  color: #6f6f6f !important;
+  color: var(--text-3) !important;
 }
 
 /* ---------------- 设备基础信息区（phase3-update） ---------------- */
@@ -765,15 +826,15 @@ html, body {
   flex-wrap: wrap;
   gap: 8px;
   padding: 8px 16px;
-  background: #252526;
-  color: #dddddd;
-  border-bottom: 1px solid #3a3a3a;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  border-bottom: 1px solid var(--line);
   font-size: 12px;
 }
 
 .project-info-bar label {
   flex: 0 0 auto;
-  color: #9d9d9d;
+  color: var(--text-2);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -782,10 +843,10 @@ html, body {
   flex: 0 0 150px;
   width: 150px;
   padding: 5px 8px;
-  background: #2a2a2a;
-  color: #e6e6e6;
-  border: 1px solid #3a3a3a;
-  border-radius: 4px;
+  background: var(--bg-input);
+  color: var(--text-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
   font-family: inherit;
   font-size: 12px;
 }
@@ -798,7 +859,7 @@ html, body {
 
 .project-info-bar input[type="text"]:focus {
   outline: none;
-  border-color: #007aff;
+  border-color: var(--accent);
 }
 
 /* phase3-update2-018：.project-info-bar .btn-save-proj 已随「保存项目信息」按钮一并删除
@@ -812,7 +873,7 @@ html, body {
 #detection-section {
   margin-top: 14px;
   padding-top: 10px;
-  border-top: 1px solid #3a3a3a;
+  border-top: 1px solid var(--line);
 }
 
 #function-section h4,
@@ -825,17 +886,17 @@ html, body {
 #executor-section input[type="number"] {
   width: 100%;
   padding: 6px 8px;
-  background: #2a2a2a;
-  color: #e6e6e6;
-  border: 1px solid #3a3a3a;
-  border-radius: 4px;
+  background: var(--bg-input);
+  color: var(--text-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
   font-family: inherit;
   font-size: 13px;
 }
 
 #executor-section input[type="number"]:focus {
   outline: none;
-  border-color: #007aff;
+  border-color: var(--accent);
 }
 
 /* 参数行：[标签] [输入] 等宽横排 */
@@ -861,8 +922,8 @@ html, body {
   width: auto;
   margin-top: 4px;
   padding: 4px 8px;
-  background: #3a3a3a;
-  color: #9d9d9d;
+  background: var(--bg-btn);
+  color: var(--text-2);
   font-size: 11px;
 }
 
@@ -872,10 +933,10 @@ html, body {
 .node-role-hint {
   margin: 12px 0 0;
   padding: 10px 12px;
-  background: #2a2a2a;
-  border-left: 3px solid #6f6f6f;
-  border-radius: 4px;
-  color: #9d9d9d;
+  background: var(--bg-input);
+  border-left: 3px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--text-2);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -904,9 +965,9 @@ html, body {
 }
 
 .io-badge-none {
-  background: #2a2a2a;
-  border: 1px solid #3a3a3a;
-  color: #9d9d9d;
+  background: var(--bg-input);
+  border: 1px solid var(--line);
+  color: var(--text-2);
 }
 
 /* phase3-update2-005 T008：通讯档（HMI 软触发，不占物理 IO）——紫色，与 DO 橙 / DI 蓝区分 */
@@ -970,10 +1031,10 @@ html, body {
   width: 30px;
   margin: 0;
   padding: 0;
-  background: #3a3a3a;
-  color: #9d9d9d;
-  border: 1px solid #4a4a4a;
-  border-radius: 4px;
+  background: var(--bg-btn);
+  color: var(--text-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
   font-size: 14px;
   line-height: 1;
   cursor: pointer;
@@ -981,8 +1042,8 @@ html, body {
 }
 
 .properties-panel .btn-register-type:hover {
-  background: #007aff;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--text-0);
 }
 
 /* 信号别名行：安全保护等角色下按需隐藏 */
@@ -990,7 +1051,7 @@ html, body {
   margin: 0;
 }
 
-.properties-panel .btn-add-param:hover { background: #4a4a4a; }
+.properties-panel .btn-add-param:hover { background: var(--bg-btn-hover); }
 
 /* ================================================================
    批次 C（phase3-update2-003）：执行/反馈卡片列表 + 器件库面板
@@ -1007,9 +1068,9 @@ html, body {
 .dev-card {
   margin-bottom: 8px;
   padding: 8px 10px 4px;
-  background: #232323;
-  border: 1px solid #3a3a3a;
-  border-radius: 4px;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
 }
 
 /* 执行侧蓝、输入侧青，和 side-tag 的配色对齐，扫一眼能分清输出/输入 */
@@ -1024,7 +1085,7 @@ html, body {
 }
 
 .dev-card-title {
-  color: #9d9d9d;
+  color: var(--text-2);
   font-size: 11px;
   letter-spacing: 0.5px;
 }
@@ -1034,17 +1095,17 @@ html, body {
   width: auto;
   margin: 0 0 0 auto;
   padding: 2px 8px;
-  background: #3a3a3a;
-  color: #9d9d9d;
-  border: 1px solid #4a4a4a;
-  border-radius: 3px;
+  background: var(--bg-btn);
+  color: var(--text-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
   font-size: 11px;
   line-height: 1.4;
 }
 
 .properties-panel .dev-card-del:hover {
-  background: #ff453a;
-  color: #ffffff;
+  background: var(--danger-hover);
+  color: var(--text-0);
 }
 
 /* 卡片内一行字段：[标签][控件] 横向并排 */
@@ -1078,6 +1139,43 @@ html, body {
   margin: 2px 0 5px;
 }
 
+.exec-io-box {
+  margin: 6px 0 8px;
+  padding: 6px 8px 4px;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-sm);
+}
+
+.exec-io-title {
+  font-size: 12px;
+  color: var(--text-1);
+  margin-bottom: 2px;
+}
+
+.exec-io-hint,
+.exec-io-sum {
+  margin: 2px 0 6px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+.properties-panel .exec-io-choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0;
+  font-size: 12px;
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.properties-panel .exec-io-choice input {
+  width: auto;
+  margin: 0;
+  flex: 0 0 auto;
+}
+
 /* 「+ 添加参数」按钮：复用文件上方已有的 .properties-panel .btn-add-param 规则 */
 
 /* 参数键 / 值输入框：沿用 .exec-param-row input 的等宽 flex，此处不另行改造 */
@@ -1086,9 +1184,9 @@ html, body {
 .dev-summary {
   margin: 2px 0 6px;
   padding: 5px 8px;
-  background: #2a2a2a;
+  background: var(--bg-input);
   border-left: 2px solid #4a7fb5;
-  border-radius: 3px;
+  border-radius: var(--r-xs);
   color: #b8d4f0;
   font-size: 11px;
   line-height: 1.5;
@@ -1098,7 +1196,7 @@ html, body {
 /* 空列表提示 */
 .dev-card-empty {
   margin: 0 0 6px;
-  color: #6f6f6f;
+  color: var(--text-3);
   font-size: 11px;
 }
 
@@ -1107,12 +1205,12 @@ html, body {
   width: auto;
   margin-top: 2px;
   padding: 4px 8px;
-  background: #3a3a3a;
-  color: #9d9d9d;
+  background: var(--bg-btn);
+  color: var(--text-2);
   font-size: 11px;
 }
 
-.properties-panel .btn-add-item:hover { background: #4a4a4a; }
+.properties-panel .btn-add-item:hover { background: var(--bg-btn-hover); }
 
 /* ---------------- 器件库面板 ---------------- */
 
@@ -1137,10 +1235,10 @@ html, body {
   max-width: 980px;
   max-height: 100%;
   padding: 16px;
-  background: #252526;
-  border: 1px solid #3a3a3a;
-  border-radius: 8px;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-2);
 }
 
 .device-header {
@@ -1148,13 +1246,13 @@ html, body {
   align-items: center;
   gap: 12px;
   padding-bottom: 10px;
-  border-bottom: 1px solid #3a3a3a;
+  border-bottom: 1px solid var(--line);
 }
 
 .device-title {
   font-size: 15px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--text-0);
   letter-spacing: 0.5px;
 }
 
@@ -1169,28 +1267,28 @@ html, body {
   margin: 0;
   padding: 6px 12px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   font-family: inherit;
   font-size: 12px;
-  color: #ffffff;
+  color: var(--text-0);
   cursor: pointer;
   transition: background 0.15s;
 }
 
-.btn-device-add { background: #28a745; }
-.btn-device-add:hover { background: #34c759; }
-.btn-device-close { background: #8a3b3b; }
-.btn-device-close:hover { background: #a34545; }
+.btn-device-add { background: var(--ok); }
+.btn-device-add:hover { background: var(--ok-hover); }
+.btn-device-close { background: var(--danger); }
+.btn-device-close:hover { background: var(--danger-hover); }
 
 /* 顶部说明：为什么隐藏配套件不用在这里录 */
 .device-hint {
   padding: 9px 2px;
-  color: #9d9d9d;
+  color: var(--text-2);
   font-size: 11.5px;
   line-height: 1.65;
 }
 
-.device-hint b { color: #c8c8c8; }
+.device-hint b { color: var(--text-1); }
 
 .device-list {
   flex: 1 1 auto;
@@ -1202,20 +1300,20 @@ html, body {
 .device-group-title {
   margin: 10px 0 6px;
   padding-bottom: 4px;
-  color: #4da3ff;
+  color: var(--accent-hover);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.5px;
-  border-bottom: 1px solid #3a3a3a;
+  border-bottom: 1px solid var(--line);
 }
 
 .device-card {
   margin-bottom: 8px;
   padding: 8px 10px 4px;
-  background: #232323;
-  border: 1px solid #3a3a3a;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
   border-left: 2px solid #3f6fa8;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
 }
 
 .device-card-head {
@@ -1230,7 +1328,7 @@ html, body {
   padding: 1px 7px;
   background: #33395c;
   color: #cfe0ff;
-  border-radius: 3px;
+  border-radius: var(--r-xs);
   font-size: 11px;
   font-family: Consolas, "Courier New", monospace;
   letter-spacing: 0.5px;
@@ -1256,7 +1354,7 @@ html, body {
 .device-cell label {
   flex: 0 0 54px;
   margin: 0;
-  color: #9d9d9d;
+  color: var(--text-2);
   font-size: 11px;
   line-height: 26px;
 }
@@ -1266,10 +1364,10 @@ html, body {
   flex: 1 1 0;
   min-width: 0;
   padding: 4px 6px;
-  background: #2a2a2a;
-  color: #e6e6e6;
-  border: 1px solid #3a3a3a;
-  border-radius: 4px;
+  background: var(--bg-input);
+  color: var(--text-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
   font-family: inherit;
   font-size: 12px;
 }
@@ -1277,17 +1375,17 @@ html, body {
 .device-cell input[type="text"]:focus,
 .device-cell select:focus {
   outline: none;
-  border-color: #007aff;
+  border-color: var(--accent);
 }
 
 .device-del {
   flex: 0 0 auto;
   margin: 0 0 0 auto;
   padding: 2px 8px;
-  background: #3a3a3a;
-  color: #9d9d9d;
-  border: 1px solid #4a4a4a;
-  border-radius: 3px;
+  background: var(--bg-btn);
+  color: var(--text-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
   font-family: inherit;
   font-size: 11px;
   line-height: 1.4;
@@ -1296,13 +1394,13 @@ html, body {
 }
 
 .device-del:hover {
-  background: #ff453a;
-  color: #ffffff;
+  background: var(--danger-hover);
+  color: var(--text-0);
 }
 
 .device-empty {
   margin: 8px 2px;
-  color: #6f6f6f;
+  color: var(--text-3);
   font-size: 12px;
 }
 
@@ -1313,9 +1411,9 @@ html, body {
 #related-action-section {
   margin: 0 0 4px;
   padding: 8px 10px 10px;
-  background: #22262c;
+  background: var(--bg-raised);
   border-left: 3px solid #ff9f0a;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
 }
 
 #related-action-section h4 {
@@ -1323,7 +1421,7 @@ html, body {
 }
 
 #related-action-section select {
-  border-color: #3f4650;
+  border-color: var(--line-strong);
 }
 
 #related-action-section select:focus {
@@ -1334,7 +1432,7 @@ html, body {
 .related-action-hint {
   display: block;
   margin: 6px 0 0;
-  color: #8a8a8a;
+  color: var(--text-3);
   font-size: 11px;
   line-height: 1.6;
 }
@@ -1366,13 +1464,13 @@ html, body {
 .toast {
   max-width: 420px;
   padding: 9px 14px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   font-size: 13px;
   line-height: 1.5;
-  color: #f2f2f2;
-  background: #333a44;
+  color: var(--text-0);
+  background: var(--bg-raised);
   border: 1px solid #4a525d;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--sh-1);
   opacity: 0;
   transform: translateY(8px);
   transition: opacity 0.18s ease, transform 0.18s ease;
@@ -1399,4 +1497,473 @@ html, body {
   background: #2a3138;
   border-color: #4a525d;
   color: #cfd6e4;
+}
+
+/* ================================================================
+   流程体检面板（phase3-update2-022）
+   覆盖层范式沿用 #bom-panel / #device-panel，尺寸更窄（内容是一列问题，不是表格）。
+   颜色全部走设计令牌，与 taste 优化后的体系一致。
+   ================================================================ */
+#health-panel {
+  display: none;            /* JS 切换为 flex */
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 210;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.55);
+  align-items: center;
+  justify-content: center;
+}
+
+.health-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 760px;
+  max-height: 100%;
+  padding: 16px;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-2);
+}
+
+.health-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.health-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-0);
+  letter-spacing: 0.5px;
+}
+
+.health-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+.health-actions button {
+  width: auto;
+  margin: 0;
+  padding: 6px 12px;
+  border: none;
+  border-radius: var(--r-sm);
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--text-0);
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.08s ease;
+}
+
+.btn-health-rerun { background: var(--bg-btn); color: var(--text-2) !important; }
+.btn-health-rerun:hover { background: var(--bg-btn-hover); }
+.btn-health-close { background: var(--danger); }
+.btn-health-close:hover { background: var(--danger-hover); }
+
+/* 摘要行 */
+.health-summary {
+  padding: 10px 2px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.health-summary-ok { color: var(--text-1); }
+
+.health-num {
+  color: var(--text-0);
+  font-weight: 600;
+}
+.health-num-error { color: #f0a0a0; }
+.health-num-warn  { color: #e0cd7a; }
+
+/* 问题列表 */
+.health-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px;
+}
+
+.health-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border-left: 3px solid var(--line-strong);
+  background: var(--bg-input);
+}
+
+.health-item-error {
+  border-left-color: var(--danger);
+  background: var(--danger-tint);
+}
+
+.health-item-warn {
+  border-left-color: var(--warn);
+  background: var(--warn-tint);
+}
+
+.health-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: var(--r-xs);
+  font-size: 11px;
+  line-height: 1.5;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.health-badge-error {
+  background: rgba(138, 59, 59, 0.22);
+  border: 1px solid rgba(200, 100, 100, 0.55);
+  color: #f0a0a0;
+}
+
+.health-badge-warn {
+  background: rgba(138, 122, 59, 0.22);
+  border: 1px solid rgba(190, 170, 90, 0.55);
+  color: #e0cd7a;
+}
+
+.health-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.health-msg {
+  font-size: 13px;
+  color: var(--text-1);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.health-detail {
+  margin-top: 4px;
+  font-size: 12px;
+  /* 用次要灰(--text-2)而不是弱灰(--text-3)：说明文字落在问题行的淡色底上，
+     弱灰在提示行底上只有 ~4.1:1，低于 WCAG AA。 */
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+/* 成组问题的可点编号（报警无出线 / 同报警多触发点） */
+.health-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.health-chip {
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  background: var(--bg-btn);
+  color: var(--text-2) !important;
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.health-chip:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-0) !important;
+}
+
+/* 定位按钮 */
+.health-locate {
+  flex: none;
+  align-self: center;
+  padding: 5px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg-btn);
+  color: var(--text-2) !important;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.health-locate:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-0) !important;
+}
+
+/* 全部通过时的空状态 */
+.health-empty {
+  padding: 26px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-sm);
+}
+
+/* ================================================================
+   taste-skill 轻微优化：交互状态补全 + 无障碍（2026-10-12）
+   ================================================================ */
+
+/* 1) 键盘焦点可见。
+      原先只在鼠标点击时给输入框变色（:focus），键盘 Tab 走过来时
+      面板里看不出焦点落在哪个控件上。补一套可见的焦点环。 */
+.properties-panel input:focus-visible,
+.properties-panel select:focus-visible,
+.properties-panel textarea:focus-visible,
+.project-info-bar input:focus-visible,
+.header-btn:focus-visible,
+.toolbar-btn:focus-visible,
+.properties-panel button:focus-visible,
+.bom-actions button:focus-visible,
+.device-actions button:focus-visible,
+.health-dialog button:focus-visible,
+#conn-type-popup button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* 2) 按下手感：按钮统一「轻微下沉」，模拟物理按压。
+      原先只有零散几处有 :active，而且做法是换成另一个深灰。 */
+.header-btn:active,
+.toolbar-btn:active,
+.properties-panel button:active,
+.bom-actions button:active,
+.device-actions button:active,
+#conn-type-popup button:active,
+.health-dialog button:active,
+.tool-item:active {
+  transform: translateY(1px);
+}
+
+/* 3) 过渡统一（只过渡颜色与位移，不做布局动画） */
+.header-btn,
+.toolbar-btn,
+.properties-panel button,
+.bom-actions button,
+.device-actions button,
+#conn-type-popup button,
+.tool-item {
+  transition: background 0.15s ease, border-color 0.15s ease,
+              color 0.15s ease, opacity 0.15s ease, transform 0.08s ease;
+}
+
+/* 4) 减少动画：系统开了「减少动态效果」时去掉位移与过渡，只留颜色反馈 */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+  .header-btn:active,
+  .toolbar-btn:active,
+  .properties-panel button:active,
+  .bom-actions button:active,
+  .device-actions button:active,
+  #conn-type-popup button:active,
+  .health-dialog button:active,
+  .tool-item:active {
+    transform: none;
+  }
+}
+
+/* ================================================================
+   图导航（phase3-update2-023）：查通路 / 点亮下游
+   只加 class、只调 opacity 与描边粗细
+   —— **绝不改任何 stroke 色值**，成功绿 / 失败红保持原样。
+   ================================================================ */
+
+#graph-nav-section {
+  margin: 0 0 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.graph-nav-btns {
+  display: flex;
+  gap: 8px;
+}
+
+.graph-nav-btn {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg-btn);
+  color: var(--text-1);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.graph-nav-btn:hover {
+  background: var(--bg-btn-hover);
+  border-color: var(--accent);
+  color: var(--text-0);
+}
+
+/* 激活态：正在高亮中，按钮自己也看得出来 */
+.graph-nav-btn.active,
+.graph-nav-btn.active:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-0);
+}
+
+.graph-nav-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.graph-nav-hint {
+  display: block;
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+/* ---------- 高亮态 ---------- */
+
+/* 淡出：与本次查看无关的块和线让位 */
+#nodes-layer .node.hl-dim,
+#connections-layer .connection.hl-dim {
+  opacity: 0.16;
+  transition: opacity 0.15s ease;
+}
+
+/* 提亮连线：**只加粗，不动颜色** —— 成功绿 / 失败红原样保留 */
+#connections-layer .connection.hl-on .connection-path {
+  stroke-width: 3;
+}
+
+/* 提亮节点：加一圈主色描边 + 光晕 */
+#nodes-layer .node.hl-on .node-shape {
+  stroke: var(--accent);
+  stroke-width: 3;
+  filter: drop-shadow(0 0 5px var(--accent-glow));
+}
+
+#nodes-layer .node.hl-on .node-label {
+  fill: var(--text-0);
+}
+
+/* ---------- 起点行（T024）：把"白送的起点"写明 ---------- */
+
+.graph-nav-root {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.graph-nav-root-label {
+  flex: none;
+  color: var(--text-3);
+}
+
+.graph-nav-root-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-0);
+  font-weight: 600;
+}
+
+/* 覆盖 .properties-panel button 的 width:100% / margin-top:10px
+   （同 .dev-card-del / #flow-alarm-pick 的做法 —— 不加这层，
+    迷你按钮会被撑满整行，把左边的起点名挤成 0 宽） */
+.properties-panel .graph-nav-mini {
+  flex: none;
+  width: auto;
+  margin: 0;
+  padding: 3px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  background: var(--bg-btn);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.properties-panel .graph-nav-mini:hover {
+  background: var(--bg-btn-hover);
+  border-color: var(--accent);
+  color: var(--text-0);
+}
+
+.properties-panel .graph-nav-mini:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.properties-panel .graph-nav-mini:active {
+  transform: translateY(1px);
+}
+
+/* ---------- 流向光带（T024）----------
+   只在原线上叠一颗"会跑的光"，**原线一个像素都不动** ——
+   成功绿 / 失败红仍然原样可见，光只是从线上跑过去。
+   用 pathLength=100 把每条线归一到 100 单位，
+   于是"光点 12 单位 + 空隙 88 单位"在任何长度的线上观感一致。 */
+
+#flow-layer {
+  pointer-events: none;   /* 绝不吃点击：节点、连线都照常可选 */
+}
+
+.flow-overlay {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.8);     /* 中性白 —— 不冒充成功绿 / 失败红 */
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-dasharray: 12 88;              /* 12% 的光点 + 88% 空隙（pathLength 归一到 100） */
+  stroke-dashoffset: 0;
+  /* 这个 0 只当"还没轮到我"时的底色：错峰延迟期内保持透明，
+     轮到本层才亮起来。循环跑起来后 opacity 恒定，不再参与明暗变化。 */
+  stroke-opacity: 0;
+  /* 一直流到退出查看为止（点空白 / Esc 才停）。
+     故意不写 fill-mode：延迟期内用底色（透明）→ 波浪的先后次序照旧；
+     一圈 1000ms 正好等于 dasharray 总长 12+88=100，所以首尾无缝、不会一顿一顿。 */
+  animation: gv-flow-run 1s linear infinite;
+}
+
+/* 只动位置、不动明暗 —— 这才是"水流"，不是"闪灯" */
+@keyframes gv-flow-run {
+  from { stroke-opacity: 1; stroke-dashoffset: 0;    }
+  to   { stroke-opacity: 1; stroke-dashoffset: -100; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #nodes-layer .node.hl-dim,
+  #connections-layer .connection.hl-dim {
+    transition: none;
+  }
+  .flow-overlay {
+    animation: none;    /* 系统开了"减少动画" → 只有静态高亮，不跑光 */
+  }
+  .properties-panel .graph-nav-mini:active {
+    transform: none;
+  }
 }

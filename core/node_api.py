@@ -22,7 +22,7 @@ from typing import Any, Optional
 from flask import Blueprint, jsonify, request
 
 import config
-from core.schema import NODE_TYPES, Detection, Executor, Node
+from core.schema import NODE_TYPES, Detection, Executor, Node, normalize_io_config
 
 node_bp = Blueprint("node_bp", __name__, url_prefix="/api/nodes")
 
@@ -162,13 +162,19 @@ def _as_dict(value: Any) -> dict[str, Any]:
 def _clean_executor(raw: Any) -> dict[str, Any]:
     """收敛为 schema.Executor 的字段集，多余键丢弃、缺失键补空。"""
     r = _as_dict(raw)
-    return {
+    out: dict[str, Any] = {
         "device_id": _as_str(r.get("device_id")),
         "type": _as_str(r.get("type")),
         "model": _as_str(r.get("model")),
         "parameters": _as_dict(r.get("parameters")),
         "control_mode": _as_str(r.get("control_mode")),
     }
+    # 缺键 = 旧节点，不要补一份空 io_config，否则取袋机伺服会被洗掉「脉冲控制」的旧口径。
+    if "io_config" in r:
+        cfg = normalize_io_config(r.get("io_config"))
+        if cfg is not None:
+            out["io_config"] = cfg
+    return out
 
 
 def _clean_detection(raw: Any) -> dict[str, Any]:

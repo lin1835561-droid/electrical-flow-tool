@@ -1,7 +1,7 @@
 # Phase 4 Agent — Phase 3 数据语义说明书
 
 > 建立于: 2026-10-06
-> 契约版本: **Schema v1.4**（2026-10-12：decision 条件判断节点 + max_retry_count 重试计数 + merge 圆角矩形化）
+> 契约版本: **Schema v1.7**（2026-10-13：伺服控制方式 / 电动推杆勾选按点加总 DI、DO）
 > 说明：Phase 3（流程图编辑器）输出的 JSON 结构，和 Phase 4 Agent（选型推理/IO分配/BOM）之间的**数据契约**。读这份文档就能理解 Phase 3 产出的全部数据含义，不需要回看 Phase 3 的编辑历史。
 
 ---
@@ -10,7 +10,7 @@
 
 ```json
 {
-  "schema_version": "1.4",
+  "schema_version": "1.7",
   "project": { ... },
   "devices": [ ... ],
   "nodes": [ ... ],
@@ -85,17 +85,19 @@ Agent **只需关注 `project`、`devices` 和 `nodes`**。这是所有推理的
 | 字段 | 类型 | 含义 |
 |------|------|------|
 | `device_id` | string | 引用 `devices[]`（空=内联器件，只属于这个节点） |
-| `type` | string（开放扩展） | 器件类型：`cylinder`/`servo`/`conveyor`/`valve`/`温控表`… |
+| `type` | string（开放扩展） | 器件类型：`cylinder`/`servo`/`electric_actuator`/`conveyor`/`valve`/`温控表`… |
 | `model` | string | 型号 |
 | `parameters` | object | 按类型不同的参数集 |
-| `control_mode` | string | 控制模式（"单电控"/"双电控"/"脉冲控制"等） |
+| `control_mode` | string | 控制模式（"单电控"/"双电控"/"脉冲控制"/"总线"等）。**保留，不删除** |
+| `io_config` | object，可选 | v1.7。只给伺服 / 电动推杆用。气缸不要写这个键。字段表和三个例子见 §3.6 |
 
 **对 Agent 的含义：**
-- `type` 告诉 Agent "这一步用了什么硬件"
+- `type` 告诉 Agent "这一步用了什么硬件"。`electric_actuator` = 电动推杆（高速输入类）
 - `model` 用于查 Part 库确认规格
 - `parameters` 为可选的电气侧扩展参数（气缸留空 `{}`，机械尺寸由 Agent 按型号推断）
-- `control_mode` 提示控制方式（如"脉冲控制"→需要 PLC 脉冲输出点）
-- **每个元素算 1 个动作（DO）**
+- `control_mode` 仍是旧的控制方式字符串。伺服没写 `io_config` 时，「脉冲控制」= 1 个高速 DO
+- `io_config.control_bus`：伺服必须先是 `bus`（总线）或 `pulse`（脉冲），再看勾选
+- **气缸 / 阀等：每个元素算 1 个动作（DO）。伺服和电动推杆改按 §3.6 勾选加总，不要再加这 1 个 DO**
 
 > **兼容镜像**：`executor`（单对象）= `executors[0]`。新代码请只读 `executors[]`。
 
@@ -213,22 +215,25 @@ Agent 需要用此方法构建完整的依赖关系图。
 | — | — | **新增** `flow.alarm_tag`——报警内容，值相同的多个节点合并为一条报警；**不要求配 DO 输出点**（见 §3.5） |
 | — | — | **新增** 信号角色 `alarm_notice`（报警提示）——报警但**不占物理输出点**，Agent 跳过 IO 计数（见 §2.4） |
 | — | — | **放宽** `flow.related_action_id` 适用范围 cylinder → **cylinder + valve**（见 §3.3） |
+| — | — | **v1.7** 伺服 / 电动推杆按 `io_config` 勾选加总，高速点单独标记（见 §3.6）。没写 `io_config` 的旧伺服仍按 v1.6 |
 
 ### 3.1 IO 推导规则
 
 **Step 1 — 遍历所有节点**：
-- 对每个 `executors[]` 元素 → 算 1 个 DO（根据 function/control_mode 判断常规 DO 还是脉冲 DO）
-- 对每个 `detections[]` 元素 → 算 1 个 DI（或 AI，根据 signal_type）
+- 对每个 `executors[]` 元素 → 气缸 / 阀等算 1 个 DO（根据 function/control_mode 判断常规 DO 还是脉冲 DO）
+- **`type` 为 `servo` 或 `electric_actuator` 时不要套这 1 个 DO**，改用 §3.6 的勾选加总（`count_executor_io`）
+- 对每个 `detections[]` 元素 → 算 1 个 DI（或 AI，根据 signal_type）。这和执行器勾选是另外一笔，伺服原点/极限勾在 `io_config` 里，不要和检测元件重复加
 - 对 `actuator_output` 的节点，**额外检查** detections[] 是否有配套反馈
 
 **Step 2 — 按 function 分类**：
 - DO：function = `actuator_output` 或 `alarm_output`
 - DI：function = `status_feedback` 或 `safety_input`
 - AI：signal_type 包含"模拟量"
-- Pulse：`control_mode` 含"脉冲"
+- Pulse：`control_mode` 含"脉冲"，**或** `io_config.do_pulse === true`（高速脉冲 DO），**或** 旧伺服没写 `io_config` 但 `control_mode` 含「脉冲」（算 1 个高速 DO）
 
 **Step 3 — 特殊器件推断**：
-- `servo` → 脉冲输出 + 可能还需要位置反馈（DI）
+- `servo` → 见 §3.6。总线不占脉冲口；脉冲只算勾上的点
+- `electric_actuator` → 见 §3.6。霍尔是高速 DI，伸出/缩回是普通 DO
 - `温控表` → 加热控制（DO）+ 温度采集（AI 或 DI）
 - `气压表` → 气压采集（DI 或 AI）
 
@@ -240,7 +245,8 @@ Agent 需要用此方法构建完整的依赖关系图。
 |-----------|----------|---------|------|
 | cylinder | actuator_output | 1 DO | 电磁阀驱动 |
 | cylinder | status_feedback | 1 DI | 磁性开关到位检测 |
-| servo | actuator_output | 1 Pulse DO + 可能 1 DI | 脉冲控制 + 可选编码器反馈 |
+| servo | actuator_output | 按 §3.6 勾选 | 总线：只加勾上的原点/极限 DI，DO=0。脉冲：勾上的 DI/DO；发脉冲记高速 DO。没写 io_config 且控制模式含「脉冲」→ 1 个高速 DO |
+| electric_actuator | actuator_output | 按 §3.6 勾选 | 1～2 个高速 DI（霍尔）+ 伸出 DO + 缩回 DO。没勾 = 0 |
 | valve | actuator_output | N DO | N = port_count（阀岛位数） |
 | photoelectric | status_feedback | 1 DI | 光电传感器 |
 | 温控表 | - | 1 DO(加热)+ 1 AI/DO(温度反馈) | 需根据功能拆分 |
@@ -346,6 +352,38 @@ THEN → 视为【同一条报警】：
 
 ---
 
+### 3.6 伺服 / 电动推杆：按勾选加总（v1.7）
+
+统计函数：`core/schema.py` 的 `count_executor_io(executor)`。返回 `di`、`do`、`hs_di`、`hs_do`。`hs_di` / `hs_do` 已经包含在 `di` / `do` 里，用来标高速点（PLC 高速计数输入、高速脉冲输出）。
+
+勾选写在 **流程节点的 executor** 上，不写器件库。器件库空着也能记这些点。本版不做选型。
+
+**伺服要先选控制方式，再勾点。**
+
+| control_bus | 能勾的点 | 怎么加 |
+|-------------|----------|--------|
+| `bus` 总线 | 原点信号、正向到头、反向到头 | 勾几个算几个 DI。DO = 0。发脉冲 / 方向 / 报警 / 清报警即使 JSON 里为 true 也不算 |
+| `pulse` 脉冲 | 上面三个输入，再加上发脉冲（高速输出）、方向、伺服报警、清报警 | 勾上的 DI、DO 相加。只有「发脉冲」算高速 DO |
+
+例子（验收口径）：
+
+1. 总线，原点 + 正向到头 + 反向到头都勾 → **3 DI、0 DO**。
+2. 脉冲，正向到头 + 反向到头 + 伺服报警，再加上发脉冲 + 方向 + 清报警 → **3 DI、3 DO**，其中 **1 个是高速脉冲 DO**。
+3. 电动推杆，两路霍尔 + 伸出 + 缩回 → **2 DI、2 DO**，其中 **2 个是高速 DI**。
+
+**旧数据（没有 `io_config.control_bus`）：**
+
+| 看到什么 | 点数 |
+|----------|------|
+| `type=servo` 且 `control_mode` 含「脉冲」，一个点都没勾 | 0 DI、1 DO，这 1 个是高速 DO。取袋机「伺服输送送袋子」就是这种，不要改文件 |
+| `type=servo`，没写控制方式，也没勾 | 0 DI、1 个普通 DO（v1.6「每个动作 1 DO」） |
+| 已经写成 `control_bus=pulse` 但一个点都没勾 | 0 DI、0 DO。用户选过脉冲、明确不要这些点，不再套旧的 1 个高速 DO |
+| `type=electric_actuator` 没勾 | 0。不要另加 1 DO |
+
+气缸、阀、检测元件 **不要** 走这个函数的结果去替换原来的 1 DO / 1 DI。这个函数对它们返回全 0。
+
+---
+
 ## 四、完整 BOM 生成（含隐藏元件）
 
 ### 4.1 可见元件来源
@@ -408,9 +446,9 @@ THEN → 视为【同一条报警】：
 
 | 你要做的事 | 看这些数据 |
 |-----------|-----------|
-| 统计 DI 总数 | 遍历 nodes：每个 `detections[]` 元素计数；function=status_feedback/safety_input 的信号也计入 |
-| 统计 DO 总数 | 遍历 nodes：每个 `executors[]` 元素计数 |
-| 找需要脉冲点的轴 | `executors[].type=servo` 且 `control_mode` 含"脉冲" |
+| 统计 DI 总数 | 遍历 nodes：每个 `detections[]` 元素计数；再加上伺服 / 电动推杆 `io_config` 勾上的 DI（§3.6）。两笔不要重复加同一点 |
+| 统计 DO 总数 | 气缸 / 阀等：每个 `executors[]` 元素 1 DO。伺服 / 电动推杆改用 §3.6，不要再加 1 |
+| 找需要脉冲点的轴 | `io_config.do_pulse=true`，或旧伺服没写 `io_config` 且 `control_mode` 含「脉冲」（算 1 个高速 DO） |
 | 知道用了几个气缸 | `devices[]`：`category=field & type=cylinder` → `quantity` 求和 |
 | 查某颗器件的权威参数 | `devices[]` 按 `device_id` 查 |
 | 推断前置条件 | 反向邻接表：谁指向这个节点 |
@@ -420,6 +458,6 @@ THEN → 视为【同一条报警】：
 
 ## 八、版本管理
 
-- **Schema v1.4**：本文件描述的最终结构
+- **Schema v1.7**：本文件描述的最终结构
 - Schema 变更需同时更新本文件与 `docs/SCHEMA.md`
-- v1.4 相对 v1.3 只加了 `node.canvas`（编辑器画布坐标，Agent 忽略），Agent 侧推导逻辑无需改动
+- v1.7 相对 v1.6：伺服 / 电动推杆的 DI、DO 改按 `executors[].io_config` 勾选加总（§3.6）。旧节点没有该键时，数法与 v1.6 相同
