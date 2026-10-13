@@ -50,9 +50,9 @@
 **如果我要做：** | **应该读哪个文件？**
 ---|---
 "帮我分析这个流程图的器件需求" | `docs/SCHEMA.md` + `docs/PHASE4-INTEGRATION.md` + `data/nodes.json`
-"怎么统计DI/DO数量" | `PHASE4-INTEGRATION.md` §3.1（按元素计数）+ §3.3（双向共用DO算法）
+"怎么统计DI/DO数量" | `PHASE4-INTEGRATION.md` §3.1 + §3.3（同一台设备只算一次）+ §3.6（勾选加总）
 "max_retry_count怎么生成PLC代码" | `PHASE4-INTEGRATION.md` §3.4
 "alarm_tag怎么合并报警" | `PHASE4-INTEGRATION.md` §3.5
-"cylinder vs valve怎么关联DO" | `PHASE4-INTEGRATION.md` §3.3（connected components）
+"执行机构怎么关联成同一台" | `PHASE4-INTEGRATION.md` §3.3（连通分量，不限气缸/阀）
 "新增一个信号角色" | `SCHEMA.md` §2（enum列表）+ 迁移规则
 "这个项目在做什么" | `Charter.md` 一句话定义 + 架构部分

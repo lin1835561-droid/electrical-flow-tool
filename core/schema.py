@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
-SCHEMA_VERSION = "1.7"
+SCHEMA_VERSION = "1.8"
 
 # ---------------------------------------------------------------- 枚举取值（与 SCHEMA.md 同步，仅作参考常量）
 
@@ -84,14 +84,10 @@ CONTROL_MODES = ("单电控", "双电控")
 DETECTION_SIGNAL_TYPES = ("DI常开", "DI常闭", "AI模拟量", "DI脉冲")
 FAIL_ACTIONS = ("alarm_stop", "alarm_pause", "retry", "ignore", "rollback")
 
-# v1.5：「关联动作」(flow.related_action_id) 允许挂的执行器类型。
-# 共同点：这类器件**一个 DO 管两个方向**，反向只是把 DO 断开，
-# 不额外占输出点，所以两步必须关联起来才不会被算成 2 个 DO。
-#   cylinder = 气缸（伸出 ↔ 缩回，单/双电控）
-#   valve    = 阀（吸盘吸住 ↔ 复位破真空；真空发生器由一只电磁阀控制）
-# 其它类型（servo / conveyor / indicator…）正反是两次独立输出，不属于此列。
-# 前端 static/js/editor.js 的同名常量必须与此保持一致。
-RELATED_ACTION_TYPES = ("cylinder", "valve")
+# v1.8：任何执行机构都能用 flow.related_action_id 连成同一台设备，不再按类型开白名单。
+# 点数见 count_linked_executor_io。下面这份只决定「没勾就是 0」还是「一台 1 个输出」：
+# 伺服 / 电动推杆走勾选加总；其余类型（含以后新加的普通执行机构）一台算 1 个 DO。
+CHECKLIST_IO_TYPES = ("servo", ELECTRIC_ACTUATOR_TYPE)
 
 MANUAL_ADDITION_TYPES = ("indicator", "emergency_stop", "button", "speaker", "other")
 PLC_FAMILIES = ("三菱", "西门子", "欧姆龙", "其他")
@@ -196,10 +192,10 @@ class Flow:
     on_fail_action: str = "alarm_stop"
     on_fail_next_step: Optional[int] = None
     timeout_ms: int = 5000
-    # T014：双向执行机构关联 —— 指向同一器件的「正向动作」节点 ID。
-    # 例：Node 10「气缸缩回」的 related_action_id = 5（Node 5「气缸伸出」），
-    # Agent 据此判定两步是同一器件的正/反向动作，只计 1 个 DO（见 SCHEMA.md §2 flow 衔接规则）。
-    # 默认 None = 未关联（旧数据无此键，读回来仍是 None，兼容）。
+    # 同一台物理设备的另一步。v1.8 起不限执行机构类型。
+    # 例：Node 10 的 related_action_id = 5，表示和 Node 5 是同一台。
+    # 连通的节点点数只算一次（见 count_linked_executor_io）。
+    # 默认 None = 未关联（旧数据无此键，读回来仍是 None）。
     related_action_id: Optional[int] = None
     # v1.4：decision 节点的重试计数器上限（None = 不限次 / 非 decision 节点不适用）。
     # Agent 读到此值 >0 时生成 PLC 计数器逻辑 + 超阈值报警（见 PHASE4-INTEGRATION.md §3.4）。
@@ -371,6 +367,169 @@ def count_executor_io(executor: Any) -> dict[str, int]:
     if "脉冲" in mode:
         return {"di": 0, "do": 1, "hs_di": 0, "hs_do": 1}
     return {"di": 0, "do": 1, "hs_di": 0, "hs_do": 0}
+
+
+def _as_int(value: Any) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    return None
+
+
+def _typed_executors(node: dict[str, Any]) -> list[dict[str, Any]]:
+    raw = node.get("executors")
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw:
+        if isinstance(item, dict) and isinstance(item.get("type"), str) and item["type"]:
+            out.append(item)
+    return out
+
+
+def _merge_checklist_executor(executors: list[dict[str, Any]]) -> dict[str, Any]:
+    """同一台设备上各步勾选取并集。脉冲优先于总线；都没写控制方式时留给旧口径。"""
+    flags = {key: False for key in IO_CONFIG_BOOLS}
+    buses: list[str] = []
+    control_mode = ""
+    type_ = executors[0].get("type") if isinstance(executors[0].get("type"), str) else ""
+    for ex in executors:
+        cfg = ex.get("io_config") if isinstance(ex.get("io_config"), dict) else {}
+        bus = cfg.get("control_bus")
+        if bus in ("bus", "pulse"):
+            buses.append(bus)
+        for key in IO_CONFIG_BOOLS:
+            if cfg.get(key) is True:
+                flags[key] = True
+        mode = ex.get("control_mode") if isinstance(ex.get("control_mode"), str) else ""
+        if "脉冲" in mode:
+            control_mode = mode
+        elif not control_mode and mode:
+            control_mode = mode
+    merged: dict[str, Any] = {"type": type_, "control_mode": control_mode}
+    bus = "pulse" if "pulse" in buses else ("bus" if "bus" in buses else "")
+    if bus or any(flags.values()):
+        io: dict[str, Any] = {"control_bus": bus}
+        io.update(flags)
+        merged["io_config"] = io
+    return merged
+
+
+def _detection_di(node: dict[str, Any]) -> int:
+    raw = node.get("detections")
+    if not isinstance(raw, list):
+        return 0
+    count = 0
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        signal = item.get("signal_type") if isinstance(item.get("signal_type"), str) else ""
+        alias = item.get("signal_alias") if isinstance(item.get("signal_alias"), str) else ""
+        kind = item.get("type") if isinstance(item.get("type"), str) else ""
+        if not signal and not alias and not kind:
+            continue
+        if "模拟" in signal:
+            continue
+        count += 1
+    return count
+
+
+def _plain_output(type_: str, nodes: list[dict[str, Any]]) -> bool:
+    if type_ in CHECKLIST_IO_TYPES:
+        return False
+    return any(node.get("function") in ("actuator_output", "alarm_output") for node in nodes)
+
+
+def count_linked_executor_io(nodes: Any) -> dict[str, int]:
+    """按 related_action_id 的连通分量计一台设备的点。
+
+    连在一起的节点是同一台物理设备，不是两两配对。
+    勾选类（伺服、电动推杆）把组内各步勾过的点取并集，每个点只计一次。
+    其它执行机构每台 1 个 DO。检测元件仍按每条反馈各计 1 个 DI，不并进这台设备的勾选。
+
+    单个节点上挂了多个执行机构、又没和别的节点关联时，仍按每个动作各算一台。
+    """
+    total = {"devices": 0, "di": 0, "do": 0, "hs_di": 0, "hs_do": 0, "cylinder_valve_do": 0}
+    if not isinstance(nodes, list):
+        return total
+
+    by_id: dict[int, dict[str, Any]] = {}
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        node_id = _as_int(node.get("node_id"))
+        if node_id is None:
+            continue
+        by_id[node_id] = node
+        total["di"] += _detection_di(node)
+
+    parent: dict[int, int] = {node_id: node_id for node_id in by_id}
+
+    def find(node_id: int) -> int:
+        while parent[node_id] != node_id:
+            parent[node_id] = parent[parent[node_id]]
+            node_id = parent[node_id]
+        return node_id
+
+    def union(left: int, right: int) -> None:
+        root_left, root_right = find(left), find(right)
+        if root_left != root_right:
+            parent[root_right] = root_left
+
+    for node_id, node in by_id.items():
+        flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
+        related = _as_int(flow.get("related_action_id"))
+        if related is not None and related in by_id and related != node_id:
+            union(node_id, related)
+
+    groups: dict[int, list[int]] = {}
+    for node_id in by_id:
+        groups.setdefault(find(node_id), []).append(node_id)
+
+    def add_checklist(executor: dict[str, Any]) -> None:
+        counted = count_executor_io(executor)
+        total["di"] += counted["di"]
+        total["do"] += counted["do"]
+        total["hs_di"] += counted["hs_di"]
+        total["hs_do"] += counted["hs_do"]
+
+    def add_plain(type_: str) -> None:
+        total["do"] += 1
+        if type_ in ("cylinder", "valve"):
+            total["cylinder_valve_do"] += 1
+
+    for member_ids in groups.values():
+        members = [by_id[node_id] for node_id in member_ids]
+        typed: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        for member in members:
+            for executor in _typed_executors(member):
+                typed.append((member, executor))
+        if not typed:
+            continue
+        if len(members) == 1:
+            for member, executor in typed:
+                total["devices"] += 1
+                type_ = executor.get("type") if isinstance(executor.get("type"), str) else ""
+                if type_ in CHECKLIST_IO_TYPES:
+                    add_checklist(executor)
+                elif _plain_output(type_, [member]):
+                    add_plain(type_)
+            continue
+        by_type: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
+        for member, executor in typed:
+            type_ = executor.get("type") if isinstance(executor.get("type"), str) else ""
+            by_type.setdefault(type_, []).append((member, executor))
+        for type_, pairs in by_type.items():
+            total["devices"] += 1
+            owners = [member for member, _executor in pairs]
+            executors = [executor for _member, executor in pairs]
+            if type_ in CHECKLIST_IO_TYPES:
+                add_checklist(_merge_checklist_executor(executors))
+            elif _plain_output(type_, owners):
+                add_plain(type_)
+
+    return total
 
 
 def empty_project() -> dict[str, Any]:

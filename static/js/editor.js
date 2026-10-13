@@ -914,7 +914,7 @@ function ensureFlow(n) {
     on_fail_action: FAIL_ACTIONS.indexOf(f.on_fail_action) >= 0 ? f.on_fail_action : "alarm_stop",
     on_fail_next_step: (f.on_fail_next_step === undefined) ? null : f.on_fail_next_step,
     timeout_ms: (typeof f.timeout_ms === "number" && f.timeout_ms > 0) ? f.timeout_ms : FLOW_TIMEOUT_DEFAULT,
-    // T014：双向动作关联。必须列在这里 —— 本函数是「重建键集」，漏一个键就会在下次刷新面板时把它丢掉。
+    // 同一台设备的另一步。必须列在这里 —— 本函数是「重建键集」，漏一个键就会在下次刷新面板时把它丢掉。
     related_action_id: (f.related_action_id === undefined) ? null : f.related_action_id,
     // v1.4：decision 重试上限。同样必须列入，否则面板一刷新就被抹掉。
     // 只接受正整数，其余（null / 空 / 非数字）一律归 null = 不限次。
@@ -1074,38 +1074,22 @@ function refreshAlarmEcho(n, tag) {
   showEl(echo, true);
 }
 
-// ====== 关联动作：双向气缸的录入入口（T014 重构）======
-//
-// 场景：一个双电控气缸有「伸出 / 缩回」两个动作，各占一个流程节点，但只共用一个 DO 输出。
-// 以前 related_action_id 埋在「流程控制」区最底下，用户填完一堆字段很容易忘记回头关联。
-// 现在把它提到「信号角色」之上当第 1 层入口：选一下「这一步是哪个动作的反向」，
-// function 与 executors 就自动长出来。
-//
-// 数据格式不变，仍写 flow.related_action_id（schema v1.3），导出 JSON 与旧版完全一致。
+// 关联动作：任何执行机构的第二步都可以指回前面那一步，算同一台设备。
+// 仍写 flow.related_action_id。点数按连通分量合并，见 count_linked_executor_io。
 
 function firstExecOf(node) {
   return (node && Array.isArray(node.executors) && node.executors.length) ? node.executors[0] : null;
 }
 
-// v1.5：可关联的执行器类型 —— 必须与 core/schema.py 的 RELATED_ACTION_TYPES 一致。
-// 气缸（伸出↔缩回）与阀（吸盘吸住↔复位破真空）都是「一个 DO 管两个方向」，
-// 反向只是把 DO 断开、不额外占输出点，才谈得上关联；伺服 / 输送机这类
-// 正反是两次独立输出，不属于此列。
-const RELATED_ACTION_TYPES = ["cylinder", "valve"];
-
-// 该节点的首个执行器是否属于「可关联」类型
-function firstExecIsLinkable(node) {
+function firstExecType(node) {
   const e = firstExecOf(node);
-  return !!e && RELATED_ACTION_TYPES.indexOf(e.type) >= 0;
+  return (e && e.type) ? e.type : "";
 }
 
-// 下拉项里的类型小标签：气缸 / 阀 / 不支持
 function relatedActionTypeTag(node) {
-  const e = firstExecOf(node);
-  if (!e || !e.type) return "未填类型";
-  return RELATED_ACTION_TYPES.indexOf(e.type) >= 0
-    ? (EXECUTOR_TYPE_NAMES[e.type] || e.type)
-    : "不支持";
+  const t = firstExecType(node);
+  if (!t) return "还没填执行机构";
+  return executorTypeText(t) || t;
 }
 
 // 一行文字描述某个执行机构，用于覆盖确认弹窗里做左右对比
@@ -1119,16 +1103,21 @@ function describeExec(e) {
 }
 
 // 候选：画布上所有 step/branch 节点（排除自身）。
-// 气缸 / 阀执行器排前面 —— 可关联的双向动作绝大多数就是这两类，先把最可能的递到眼前。
-// 刻意不做类型过滤：选到不支持的器件由 applyRelatedAction 拒绝并弹提示，
-// 比「列表里压根没有它」更容易让用户明白自己选错了什么。
+// 已填执行机构的排前面；当前这一步已经有类型时，同类型再靠前。
+// 没填执行机构的也留在列表里，选中后由 applyRelatedAction 说明为什么不行。
 function relatedActionCandidates(selfId) {
+  const selfType = firstExecType(findNode(selfId));
   return nodes.filter(function (x) {
     return x.node_id !== selfId && (x.type === "step" || x.type === "branch");
   }).sort(function (a, b) {
-    const ca = firstExecIsLinkable(a) ? 0 : 1;
-    const cb = firstExecIsLinkable(b) ? 0 : 1;
-    if (ca !== cb) return ca - cb;
+    function rank(node) {
+      const t = firstExecType(node);
+      if (!t) return 2;
+      if (selfType && t === selfType) return 0;
+      return 1;
+    }
+    const diff = rank(a) - rank(b);
+    if (diff) return diff;
     return a.node_id - b.node_id;
   });
 }
@@ -1159,7 +1148,7 @@ function refreshRelatedActionSection() {
   refreshRelatedActionHint(n);
 }
 
-// 说明文案：未关联时讲用法；已关联时换成「跟谁配对 + 配套检测自己配」
+// 说明文案：没关联时讲怎么用；关联上了就写明是同一台设备
 function refreshRelatedActionHint(n) {
   const hint = document.getElementById("related-action-hint");
   if (!hint) return;
@@ -1167,14 +1156,13 @@ function refreshRelatedActionHint(n) {
 
   if (cur === null || cur === undefined) {
     hint.className = "related-action-hint";
-    hint.textContent = "选一个气缸 / 阀动作 → 本节点自动设为「执行动作（DO）」，并带过同一个器件的类型 / 型号 / 控制方式。";
+    hint.textContent = "选前面已经做过的一步。这一步和它算同一台设备，类型、型号、控制方式会跟着带过来。哪种执行机构都能选。";
     return;
   }
   const ref = findNode(cur);
   hint.className = "related-action-hint hint-notice";
-  hint.textContent = "已关联 " + flowTargetLabel(cur) + "：两者是同一器件的双向动作，共用一个 DO。"
-    + (ref ? "" : "对端节点已不存在，建议重新选择或清空。")
-    + " 配套检测元件请按实际配置，不会自动复制。";
+  hint.textContent = "已关联 " + flowTargetLabel(cur) + "：这是同一台设备，各步勾过的点合在一起，同一个点只算一次。"
+    + (ref ? " 检测元件不会自动抄过来。" : " 原来那一步已经不在了，请重新选，或改回「无」。");
 }
 
 // 选中一个关联节点 → 写关联 + 自动生成 function / executors。
@@ -1184,18 +1172,24 @@ function applyRelatedAction(n, refId) {
   if (!ref) { showToast("关联失败：节点 #" + refId + " 不存在", "error"); return false; }
 
   const refExec = firstExecOf(ref);
-  if (!refExec || RELATED_ACTION_TYPES.indexOf(refExec.type) < 0) {
-    showToast("只能关联气缸 / 阀动作：#" + refId + " " + (ref.name || "") + " 不是这两类节点。", "error");
+  if (!refExec || !refExec.type) {
+    showToast("#" + refId + " " + (ref.name || "") + " 还没填执行机构，没法当成同一台设备。", "error");
     return false;
   }
 
-  // 先把用户正在卡片里输入的内容收进模型，否则会被下面的赋值直接盖掉
+  // 先把用户正在卡片里输入的内容收进模型，否则类型判断和下面的赋值都会用到旧值
   syncItemsFromCards("exec", false);
+
+  const curType = firstExecType(n);
+  if (curType && curType !== refExec.type) {
+    showToast("只能关联同一种执行机构。这一步是「" + (executorTypeText(curType) || curType)
+      + "」，#" + refId + " 是「" + (relatedActionTypeTag(ref) || refExec.type) + "」。", "error");
+    return false;
+  }
 
   const curExec = firstExecOf(n);
   const conflict = curExec && (
-       (curExec.type && curExec.type !== refExec.type)
-    || (curExec.device_id && curExec.device_id !== refExec.device_id)
+       (curExec.device_id && curExec.device_id !== refExec.device_id)
     || (curExec.model && curExec.model !== refExec.model)
     || (curExec.control_mode && curExec.control_mode !== refExec.control_mode)
   );
@@ -1233,8 +1227,8 @@ function applyRelatedAction(n, refId) {
   refreshSignalSections();
   // 一次请求把 function / executors / flow 一起写下去（不能拆成两个 PUT，见 syncNodeAll 注释）
   syncNodeAll(n.node_id);
-  setStatus("已关联 #" + refId + "：信号角色与执行机构已自动带过来");
-  showToast("已关联 #" + refId + " " + (ref.name || "") + "，本节点已同步为同一器件的反向动作。", "ok");
+  setStatus("已关联 #" + refId + "：这一步和它算同一台设备");
+  showToast("已关联 #" + refId + " " + (ref.name || "") + "。两步算同一台设备，点位合在一起算。", "ok");
   return true;
 }
 
@@ -2222,7 +2216,7 @@ function refreshSignalSections() {
       : "该节点是流程结构节点（Merge / Branch / End），只描述流程走向、不承载电气器件，因此没有信号角色 / 执行机构 / 检测元件。";
   }
   showEl(hintEl, rule.structure);
-  // 结构节点不承载器件，谈不上「同一器件的双向动作」→ 一并收起
+  // 结构节点不承载器件，谈不上「同一台设备」→ 一并收起
   showEl(relSection, !rule.structure);
   showEl(fnSection, rule.fn);
   showEl(execSection, rule.exec);
@@ -3478,7 +3472,7 @@ function bindSignalFields() {
       funcEl.value = n.function || "other";   // 取消 → 下拉回滚，避免"界面变了但没生效"
       return;
     }
-    // T014 重构：角色一旦离开「执行动作（DO）」，双向动作这个前提就不成立了。
+    // 角色一旦离开「执行动作（DO）」，「同一台设备」这个前提就不成立了。
     // 这里静默摘掉关联指针 —— 它是引用而不是用户手打的内容，摘掉不涉及丢录入，
     // 所以不套 applyFunctionChange 那套「丢数据必须确认」的约束。
     let clearedRel = false;
@@ -3487,7 +3481,7 @@ function bindSignalFields() {
       if (f.related_action_id !== null && f.related_action_id !== undefined) {
         f.related_action_id = null;
         clearedRel = true;
-        showToast("信号角色已不是「执行动作（DO）」，双向动作关联已解除。", "info");
+        showToast("已经不是「执行动作」，和前面那一步的关联去掉了。", "info");
       }
     }
     refreshSignalSections();   // 角色变了 → 重算显示哪些录入区 + 刷新 DO/DI 标识
