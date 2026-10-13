@@ -13,6 +13,8 @@
         <span class="header-title">电气流程工具</span>
         <button class="header-btn" id="btn-devices" onclick="openDevicePanel()">器件库</button>
         <button class="header-btn" id="btn-bom" onclick="openBom()">BOM 物料清单</button>
+        <!-- 流程体检（phase3-update2-022）：只查图纸自身的逻辑一致性，不依赖器件库 -->
+        <button class="header-btn" id="btn-health" onclick="openHealthPanel()">流程体检</button>
         <button class="header-btn" id="btn-open" onclick="openProjectFile()">打开…</button>
         <button class="header-btn" id="btn-export" onclick="exportProjectJSON()">另存为…</button>
         <!-- 打开工程文件（隐藏的文件选择器，由「打开…」按钮触发） -->
@@ -53,6 +55,9 @@
           <svg id="main-svg" xmlns="http://www.w3.org/2000/svg">
             <g id="grid-layer"></g>
             <g id="connections-layer"></g>
+            <!-- 流向光带层（T024）：叠在连线之上、节点之下，只放"会跑的光"，
+                 不吃点击。原线一个像素都不动，成功绿 / 失败红照常可见。 -->
+            <g id="flow-layer"></g>
             <g id="drag-layer"></g>
             <g id="nodes-layer"></g>
             <g id="selection-layer"></g>
@@ -62,6 +67,27 @@
         <!-- 右侧属性面板 -->
         <aside class="properties-panel" id="properties-panel">
           <h3>属性</h3>
+
+          <!-- 图导航（phase3-update2-023）：选中一个块之后才出现。
+               「点亮下游」= 看这一步改动会连带影响哪些步骤；
+               「查通路」= 看两个块之间到底是哪几步串起来的（例如某条报警由什么触发）。
+               逻辑在 static/js/graph-view.js，只读数据、不改连线颜色。 -->
+          <div id="graph-nav-section" style="display:none;">
+            <h4>图导航</h4>
+            <div class="graph-nav-btns">
+              <button type="button" class="graph-nav-btn" id="btn-reach">点亮下游</button>
+              <button type="button" class="graph-nav-btn" id="btn-route">查通路</button>
+            </div>
+            <!-- 起点行（T024）：把"白送的起点"写明；查通路时可换起点，两种模式都能重播 -->
+            <div class="graph-nav-root" id="graph-nav-root" style="display:none;">
+              <span class="graph-nav-root-label">起点</span>
+              <span class="graph-nav-root-name" id="graph-nav-root-name"></span>
+              <button type="button" class="graph-nav-mini" id="btn-repick" title="重新指定起点">换起点</button>
+              <button type="button" class="graph-nav-mini" id="btn-replay" title="重新播放流动">↻</button>
+            </div>
+            <small id="graph-nav-hint" class="graph-nav-hint" style="display:none;"></small>
+          </div>
+
           <p class="no-selection">请选择一个节点</p>
           <div id="node-properties" style="display:none;">
             <label>名称</label>
@@ -261,10 +287,32 @@
     <button id="conn-type-fail" class="conn-type-fail">失败路径</button>
   </div>
 
+  <!-- 流程体检面板（phase3-update2-022）
+       A 类体检：只查「图纸自身的逻辑一致性」，不需要器件库数据。
+       查的是：悬空引用 / 死胡同 / 孤立块 / 不可达块 / 报警块无出线（提示）/ 同报警多触发点（提示）。
+       逻辑与渲染都在 static/js/health-check.js。 -->
+  <div id="health-panel">
+    <div class="health-dialog">
+      <div class="health-header">
+        <span class="health-title">流程体检</span>
+        <div class="health-actions">
+          <button class="btn-health-rerun" id="btn-health-rerun" onclick="runHealthPanel()">重新检查</button>
+          <button class="btn-health-close" id="btn-health-close" onclick="closeHealthPanel()">关闭</button>
+        </div>
+      </div>
+      <div class="health-summary" id="health-summary">正在检查…</div>
+      <div class="health-list" id="health-list"></div>
+    </div>
+  </div>
+
   <!-- 轻量提示浮层（T014 重构）：错误 / 成功提示，几秒后自动消失，不打断录入 -->
   <div id="toast-host" class="toast-host"></div>
 
   <script src="/static/js/svg-render.js"></script>
   <script src="/static/js/editor.js"></script>
+  <script src="/static/js/health-check.js"></script>
+  <!-- 图导航（phase3-update2-023）：查通路 / 点亮下游。放在 editor.js 之后，
+       依赖它的 nodes / selectedNodeId / findNode / setStatus / showToast。 -->
+  <script src="/static/js/graph-view.js"></script>
 </body>
 </html>
