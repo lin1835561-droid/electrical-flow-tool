@@ -418,7 +418,9 @@
       "on_fail_next_step": 11,
       "timeout_ms": 5000,
       "related_action_id": 5,
-      "max_retry_count": null
+      "max_retry_count": null,
+      "action_direction": "reverse",
+      "same_position": null
     },
     "outcomes": [
       {
@@ -766,7 +768,9 @@
       "timeout_ms": 5000,
       "related_action_id": 5,
       "max_retry_count": null,
-      "alarm_tag": ""
+      "alarm_tag": "",
+      "action_direction": "same",
+      "same_position": null
     },
     "outcomes": [
       {
@@ -863,7 +867,9 @@
       "timeout_ms": 5000,
       "related_action_id": 6,
       "max_retry_count": null,
-      "alarm_tag": ""
+      "alarm_tag": "",
+      "action_direction": "reverse",
+      "same_position": null
     },
     "outcomes": [
       {

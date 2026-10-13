@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
-SCHEMA_VERSION = "1.8"
+SCHEMA_VERSION = "1.9"
 
 # ---------------------------------------------------------------- 枚举取值（与 SCHEMA.md 同步，仅作参考常量）
 
@@ -87,7 +87,11 @@ FAIL_ACTIONS = ("alarm_stop", "alarm_pause", "retry", "ignore", "rollback")
 # v1.8：任何执行机构都能用 flow.related_action_id 连成同一台设备，不再按类型开白名单。
 # 点数见 count_linked_executor_io。下面这份只决定「没勾就是 0」还是「一台 1 个输出」：
 # 伺服 / 电动推杆走勾选加总；其余类型（含以后新加的普通执行机构）一台算 1 个 DO。
+# v1.9：这份名单同时决定「同方向还要不要问同一位置」。在名单里 → 问；不在 → 同方向直接沿用检测。
 CHECKLIST_IO_TYPES = ("servo", ELECTRIC_ACTUATOR_TYPE)
+
+# 已关联步骤的动作方向（v1.9）。缺省 None = 还没选（旧数据）。只在 related_action_id 有值时必填。
+ACTION_DIRECTIONS = ("same", "reverse")
 
 MANUAL_ADDITION_TYPES = ("indicator", "emergency_stop", "button", "speaker", "other")
 PLC_FAMILIES = ("三菱", "西门子", "欧姆龙", "其他")
@@ -197,6 +201,13 @@ class Flow:
     # 连通的节点点数只算一次（见 count_linked_executor_io）。
     # 默认 None = 未关联（旧数据无此键，读回来仍是 None）。
     related_action_id: Optional[int] = None
+    # v1.9：已关联步骤相对那一步的动作方向。藏起来不清这个值。
+    # same = 同方向（再次执行）；reverse = 反方向（复位/返回）；None = 还没选。
+    action_direction: Optional[str] = None
+    # v1.9：仅伺服 / 电动推杆、且动作方向是 same 时有意义。
+    # True = 同一位置，沿用对方检测；False = 换了位置，检测自己填；None = 还没问或不适用。
+    # 藏起来不清（不要学伺服点表「藏了就清勾」）。
+    same_position: Optional[bool] = None
     # v1.4：decision 节点的重试计数器上限（None = 不限次 / 非 decision 节点不适用）。
     # Agent 读到此值 >0 时生成 PLC 计数器逻辑 + 超阈值报警（见 PHASE4-INTEGRATION.md §3.4）。
     max_retry_count: Optional[int] = None
@@ -441,12 +452,38 @@ def _plain_output(type_: str, nodes: list[dict[str, Any]]) -> bool:
     return any(node.get("function") in ("actuator_output", "alarm_output") for node in nodes)
 
 
+def inherits_linked_detection(node: Any) -> bool:
+    """这一步的检测是不是沿用被关联步骤的，因而不另计 DI。
+
+    只藏不删：调用方跳过计数即可，不要清掉本步的 detections[]。
+    没写 action_direction 的旧数据返回 False，检测仍按每条各计（v1.8 口径）。
+    """
+    if not isinstance(node, dict):
+        return False
+    flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
+    if _as_int(flow.get("related_action_id")) is None:
+        return False
+    if flow.get("action_direction") != "same":
+        return False
+    types = []
+    for executor in _typed_executors(node):
+        type_ = executor.get("type") if isinstance(executor.get("type"), str) else ""
+        if type_:
+            types.append(type_)
+    if any(type_ in CHECKLIST_IO_TYPES for type_ in types):
+        return flow.get("same_position") is True
+    return True
+
+
 def count_linked_executor_io(nodes: Any) -> dict[str, int]:
     """按 related_action_id 的连通分量计一台设备的点。
 
     连在一起的节点是同一台物理设备，不是两两配对。
     勾选类（伺服、电动推杆）把组内各步勾过的点取并集，每个点只计一次。
-    其它执行机构每台 1 个 DO。检测元件仍按每条反馈各计 1 个 DI，不并进这台设备的勾选。
+    其它执行机构每台 1 个 DO。
+
+    检测元件：反方向各计各的。同方向且沿用对方检测时，本步的 detections[] 不另计 DI
+    （数据还在节点上）。没填动作方向的旧数据仍按每条反馈各计。
 
     单个节点上挂了多个执行机构、又没和别的节点关联时，仍按每个动作各算一台。
     """
@@ -462,7 +499,8 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
         if node_id is None:
             continue
         by_id[node_id] = node
-        total["di"] += _detection_di(node)
+        if not inherits_linked_detection(node):
+            total["di"] += _detection_di(node)
 
     parent: dict[int, int] = {node_id: node_id for node_id in by_id}
 

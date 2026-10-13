@@ -922,7 +922,13 @@ function ensureFlow(n) {
       ? Math.round(f.max_retry_count) : null,
     // v1.5：报警标识（同一个报警由多个节点触发时，这几处填同一个值）。
     // 同样必须列入「重建键集」，否则面板一刷新就把用户填的标识抹掉。
-    alarm_tag: typeof f.alarm_tag === "string" ? f.alarm_tag : ""
+    alarm_tag: typeof f.alarm_tag === "string" ? f.alarm_tag : "",
+    // v1.9：动作方向。必须列在重建键集里，否则面板一刷新就丢。
+    // 藏起来也不许改成空 —— 只接受 same / reverse，别的（含没填）归 null。
+    action_direction: (f.action_direction === "same" || f.action_direction === "reverse")
+      ? f.action_direction : null,
+    // 伺服 / 电动推杆「是否同一位置」。只认布尔。藏起来不清成 false。
+    same_position: f.same_position === true ? true : (f.same_position === false ? false : null)
   };
   return n.flow;
 }
@@ -962,11 +968,14 @@ function refreshFlowSection() {
   section.style.display = "block";
 
   const flow = ensureFlow(n);
+  const rule = sectionRuleFor(n);
 
   const actionEl = document.getElementById("flow-fail-action");
   const timeoutEl = document.getElementById("flow-timeout-ms");
   const retrySec = document.getElementById("flow-retry-section");
   const retryEl = document.getElementById("flow-max-retry");
+  const failSec = document.getElementById("flow-fail-section");
+  const timeoutSec = document.getElementById("flow-timeout-section");
 
   // phase3-update2-018：原先这里还要渲染「成功→下一个节点 / 失败→下一个节点」两个下拉
   // （candidates 列表 + 结果标签 + 灰态提示）。去向现在一律由连线决定（面板「+ 连接节点」
@@ -976,14 +985,16 @@ function refreshFlowSection() {
   if (actionEl) actionEl.value = flow.on_fail_action;
   if (timeoutEl) timeoutEl.value = flow.timeout_ms;
 
-  // v1.4：重试上限只对 decision 节点有意义 —— 其它类型整块隐藏，避免误填。
-  // 只藏 UI、不动数据：类型切回 decision 时原值还在。
-  const isDecision = n.type === "decision";
-  if (retrySec) retrySec.style.display = isDecision ? "block" : "none";
+  // 只藏 UI、不动数据。汇合/分支/结束收起失败动作和超时；重试只给判断块。
+  showEl(failSec, rule.fail);
+  showEl(timeoutSec, rule.timeout);
+  showEl(retrySec, rule.retry);
   if (retryEl) retryEl.value = (flow.max_retry_count === null || flow.max_retry_count === undefined)
     ? "" : String(flow.max_retry_count);
 
   refreshAlarmSection(n, flow);
+  const alarmOn = !!(el("flow-alarm-section") && el("flow-alarm-section").style.display !== "none");
+  section.style.display = (rule.fail || rule.timeout || rule.retry || alarmOn) ? "block" : "none";
 }
 
 // v1.5：报警标识区（跨节点的「同一个报警」约定）。
@@ -1032,7 +1043,7 @@ function refreshAlarmSection(n, flow) {
   const sec = el("flow-alarm-section");
   if (!sec) return;
   const rule = n ? sectionRuleFor(n) : null;
-  showEl(sec, !!n && !rule.structure);
+  showEl(sec, !!(rule && rule.alarm));
 
   const f = flow && typeof flow === "object" ? flow : (n ? ensureFlow(n) : null);
   const tag = (f && typeof f.alarm_tag === "string") ? f.alarm_tag : "";
@@ -1161,8 +1172,39 @@ function refreshRelatedActionHint(n) {
   }
   const ref = findNode(cur);
   hint.className = "related-action-hint hint-notice";
-  hint.textContent = "已关联 " + flowTargetLabel(cur) + "：这是同一台设备，各步勾过的点合在一起，同一个点只算一次。"
-    + (ref ? " 检测元件不会自动抄过来。" : " 原来那一步已经不在了，请重新选，或改回「无」。");
+  hint.textContent = "与 " + flowTargetLabel(cur) + " 为同一台。"
+    + (ref ? "" : " 原来那一步已经不在了，请重新选，或改回「无」。");
+}
+
+function directionHintText(direction) {
+  if (direction === "same") return "再做一次。气缸、阀这类会直接用前面那一步的检测，输入点不重复算。";
+  if (direction === "reverse") return "往回走。检测要自己填，输入点单独算。";
+  return "已关联的步骤必须选：再做一次，还是往回走。";
+}
+
+function samePositionValue(flag) {
+  if (flag === true) return "yes";
+  if (flag === false) return "no";
+  return "";
+}
+
+// 回填动作方向 / 是否同一位置。显隐由 refreshSignalSections 按配置表决定。
+function refreshDirectionFields(n) {
+  const flow = n ? ensureFlow(n) : null;
+  const dirEl = document.getElementById("action-direction");
+  const posEl = document.getElementById("same-position");
+  const hint = document.getElementById("action-direction-hint");
+  if (dirEl && flow) flowSelectValue(dirEl, flow.action_direction || "");
+  if (posEl && flow) posEl.value = samePositionValue(flow.same_position);
+  if (hint) hint.textContent = directionHintText(flow ? flow.action_direction : "");
+}
+
+// 还亮着的卡片先收进内存，再改显隐。藏了之后 syncItemsFromCards 不会从空 DOM 读回。
+function flushLiveCards(n) {
+  if (!n || cardPanelNodeId !== n.node_id) return;
+  const rule = sectionRuleFor(n);
+  if (rule.exec) syncItemsFromCards("exec", false);
+  if (rule.det) syncItemsFromCards("detect", false);
 }
 
 // 选中一个关联节点 → 写关联 + 自动生成 function / executors。
@@ -1266,12 +1308,42 @@ function bindRelatedAction() {
 
     if (picked === "") {
       clearRelatedAction(n);          // 取消 → 回滚由下面统一重渲染处理
-      refreshRelatedActionSection();
+      // 解除之后信号角色 / 执行机构要重新露出来；取消则仍按已关联收起。
+      refreshSignalSections();
       return;
     }
 
     applyRelatedAction(n, Number(picked));
     refreshRelatedActionSection();    // 成功回填新值；失败则把下拉拨回真实值
+  });
+
+  bindDirectionFields();
+}
+
+function bindDirectionFields() {
+  const dirEl = document.getElementById("action-direction");
+  const posEl = document.getElementById("same-position");
+  if (dirEl) dirEl.addEventListener("change", function () {
+    const n = findNode(selectedNodeId);
+    if (!n) return;
+    flushLiveCards(n);
+    const f = ensureFlow(n);
+    const picked = dirEl.value;
+    f.action_direction = (picked === "same" || picked === "reverse") ? picked : null;
+    refreshSignalSections();
+    refreshDirectionFields(n);
+    debouncedFlowSync(n.node_id);
+  });
+  if (posEl) posEl.addEventListener("change", function () {
+    const n = findNode(selectedNodeId);
+    if (!n) return;
+    flushLiveCards(n);
+    const f = ensureFlow(n);
+    if (posEl.value === "yes") f.same_position = true;
+    else if (posEl.value === "no") f.same_position = false;
+    else f.same_position = null;
+    refreshSignalSections();
+    debouncedFlowSync(n.node_id);
   });
 }
 
@@ -1978,6 +2050,13 @@ const FUNCTION_SECTION_RULES = {
   other:           { exec: true,  detect: true,  simple: false }
 };
 
+// 同方向时还要问「是否同一位置」的执行机构。和 core/schema.py 的 CHECKLIST_IO_TYPES 同一份。
+// 新增勾选类：这里加一行。没写进来的类型（气缸、阀，以及以后新加的普通执行机构）同方向直接沿用检测。
+const POSITION_QUESTION_TYPES = {
+  servo: true,
+  electric_actuator: true
+};
+
 // 纯流程结构节点：只描述流程走向，不承载物理器件
 const STRUCTURE_NODE_TYPES = ["merge", "branch", "end"];
 
@@ -2148,24 +2227,119 @@ function hasDetectData(node) {
   return !!(node && Array.isArray(node.detections) && node.detections.length);
 }
 
-function sectionRuleFor(node) {
-  if (!node) return { fn: false, exec: false, det: false, simple: false, structure: false };
+function isLinkedNode(node) {
+  if (!node || !node.flow) return false;
+  const id = node.flow.related_action_id;
+  return id !== null && id !== undefined && id !== "";
+}
 
-  if (STRUCTURE_NODE_TYPES.indexOf(node.type) >= 0) {
+function asksPositionQuestion(node) {
+  const list = (node && node.executors) || [];
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] && POSITION_QUESTION_TYPES[list[i].type]) return true;
+  }
+  return false;
+}
+
+function panelContext(node) {
+  const flow = (node && node.flow && typeof node.flow === "object") ? node.flow : {};
+  const kind = node ? (node.type || "step") : "";
+  const direction = (flow.action_direction === "same" || flow.action_direction === "reverse")
+    ? flow.action_direction : "";
+  return {
+    kind: kind,
+    structure: STRUCTURE_NODE_TYPES.indexOf(kind) >= 0,
+    decision: kind === "decision",
+    step: kind === "step",
+    fn: (node && node.function) || "other",
+    linked: isLinkedNode(node),
+    direction: direction,
+    samePosition: flow.same_position === true ? true : (flow.same_position === false ? false : null),
+    asksPosition: asksPositionQuestion(node),
+    hasExec: hasExecData(node),
+    hasDetect: hasDetectData(node)
+  };
+}
+
+// 侧栏每一块：什么时候显示。preserve=true 表示藏起来时不动节点上的数据。
+// 伺服点表「藏了就清勾」不在这张表里，那是勾选的例外；动作方向、是否同一位置不要照做。
+// 以后加一块或一种显隐，在这里加一行，不要另写一套 if。
+const PANEL_SECTION_RULES = [
+  { id: "related", preserve: true, show: function (ctx) { return !ctx.structure && !ctx.decision; } },
+  { id: "direction", preserve: true, show: function (ctx) { return ctx.linked && ctx.step; } },
+  { id: "samePosition", preserve: true, show: function (ctx) {
+      return ctx.linked && ctx.step && ctx.direction === "same" && ctx.asksPosition;
+    } },
+  { id: "function", preserve: true, show: function (ctx) {
+      if (ctx.structure || (ctx.linked && ctx.step)) return false;
+      return true;
+    } },
+  { id: "exec", preserve: true, show: function (ctx) {
+      if (ctx.structure || (ctx.linked && ctx.step)) return false;
+      const rule = FUNCTION_SECTION_RULES[ctx.fn] || FUNCTION_SECTION_RULES.other;
+      return !!(rule.exec || ctx.hasExec);
+    } },
+  { id: "detect", preserve: true, show: function (ctx) {
+      if (ctx.structure) return false;
+      if (ctx.linked && ctx.step) {
+        if (ctx.direction === "reverse") return true;
+        if (ctx.direction === "same" && !ctx.asksPosition) return false;
+        if (ctx.direction === "same" && ctx.asksPosition) return ctx.samePosition !== true;
+      }
+      const rule = FUNCTION_SECTION_RULES[ctx.fn] || FUNCTION_SECTION_RULES.other;
+      return !!(rule.detect || ctx.hasDetect);
+    } },
+  { id: "fail", preserve: true, show: function (ctx) { return !ctx.structure; } },
+  { id: "timeout", preserve: true, show: function (ctx) { return !ctx.structure; } },
+  { id: "retry", preserve: true, show: function (ctx) { return ctx.decision; } },
+  { id: "alarm", preserve: true, show: function (ctx) { return !ctx.structure; } },
+  { id: "structLinkedLine", preserve: true, show: function (ctx) { return ctx.linked && ctx.structure; } }
+];
+
+function panelSectionById(id) {
+  for (let i = 0; i < PANEL_SECTION_RULES.length; i++) {
+    if (PANEL_SECTION_RULES[i].id === id) return PANEL_SECTION_RULES[i];
+  }
+  return null;
+}
+
+function sectionVisible(id, node) {
+  const row = panelSectionById(id);
+  if (!row || !node) return false;
+  return !!row.show(panelContext(node));
+}
+
+// 藏起来时用内存里的抄件。live 为假时不许采用 fromDom（空卡片会把 executors / detections 读成 []）。
+function keepHiddenList(live, fromDom, memory) {
+  if (!live) return Array.isArray(memory) ? memory.slice() : [];
+  return fromDom;
+}
+
+function sectionRuleFor(node) {
+  const fnRule = FUNCTION_SECTION_RULES[(node && node.function) || "other"] || FUNCTION_SECTION_RULES.other;
+  const structure = !!(node && STRUCTURE_NODE_TYPES.indexOf(node.type) >= 0);
+  if (!node) {
     return {
-      fn: false, exec: false, det: false, simple: false, structure: true,
-      // 结构节点上若残留了器件数据（改类型之前填过），点出来，避免变成"看不见又改不掉"的暗数据
-      leftover: hasExecData(node) || hasDetectData(node)
+      fn: false, exec: false, det: false, simple: false, structure: false,
+      related: false, direction: false, samePosition: false,
+      fail: false, timeout: false, retry: false, alarm: false, structLinkedLine: false
     };
   }
-
-  const rule = FUNCTION_SECTION_RULES[node.function] || FUNCTION_SECTION_RULES.other;
   return {
-    fn: true,
-    exec: rule.exec || hasExecData(node),
-    det: rule.detect || hasDetectData(node),
-    simple: rule.simple,
-    structure: false
+    fn: sectionVisible("function", node),
+    exec: sectionVisible("exec", node),
+    det: sectionVisible("detect", node),
+    simple: !!fnRule.simple && !(isLinkedNode(node) && node.type === "step"),
+    structure: structure,
+    leftover: structure && (hasExecData(node) || hasDetectData(node)),
+    related: sectionVisible("related", node),
+    direction: sectionVisible("direction", node),
+    samePosition: sectionVisible("samePosition", node),
+    fail: sectionVisible("fail", node),
+    timeout: sectionVisible("timeout", node),
+    retry: sectionVisible("retry", node),
+    alarm: sectionVisible("alarm", node),
+    structLinkedLine: sectionVisible("structLinkedLine", node)
   };
 }
 
@@ -2211,13 +2385,18 @@ function refreshSignalSections() {
 
   const rule = sectionRuleFor(n);
   if (hintEl && rule.structure) {
-    hintEl.textContent = rule.leftover
-      ? "该节点是流程结构节点（Merge / Branch / End），只描述流程走向、不承载电气器件，因此没有信号角色 / 执行机构 / 检测元件。注意：此节点上仍存有器件数据，如需清理请先把「类型」改回 Step，在对应区块清空后再改回来。"
-      : "该节点是流程结构节点（Merge / Branch / End），只描述流程走向、不承载电气器件，因此没有信号角色 / 执行机构 / 检测元件。";
+    let text = rule.leftover
+      ? "这是汇合、分支或结束，只表示流程怎么走，不填电气器件。这块上还留着以前填的器件。要清掉的话，先把类型改回「步骤」，在对应地方清空，再改回来。"
+      : "这是汇合、分支或结束，只表示流程怎么走，不填电气器件，所以没有信号角色、执行机构和检测元件。";
+    if (rule.structLinkedLine && n.flow) {
+      text += " 仍与 " + flowTargetLabel(n.flow.related_action_id) + " 为同一台。";
+    }
+    hintEl.textContent = text;
   }
   showEl(hintEl, rule.structure);
-  // 结构节点不承载器件，谈不上「同一台设备」→ 一并收起
-  showEl(relSection, !rule.structure);
+  showEl(relSection, rule.related);
+  showEl(el("action-direction-section"), rule.direction);
+  showEl(el("same-position-section"), rule.samePosition);
   showEl(fnSection, rule.fn);
   showEl(execSection, rule.exec);
   showEl(detSection, rule.det);
@@ -2227,8 +2406,8 @@ function refreshSignalSections() {
   const funcEl = el("prop-function");
   if (funcEl) setSelectValue(funcEl, n.function || "other");
   refreshIoBadge(n);
-  refreshRelatedActionSection();   // T014 重构：关联下拉候选 + 回填
-  // v1.5：报警标识区的显隐取决于 function，角色一变这里必须跟着重算
+  refreshRelatedActionSection();
+  refreshDirectionFields(n);
   refreshAlarmSection(n);
 
   // 只在「切换了节点」或「器件库变了」时重建卡片列表，
@@ -2889,14 +3068,22 @@ function collectDetections(prev) {
   return out;
 }
 
+// 卡片是否正对着当前节点、并且这一块是展开的。藏着或还是上一块的 DOM 时，禁止读回。
+function cardsAreLive(kind) {
+  const n = findNode(selectedNodeId);
+  if (!n || cardPanelNodeId !== n.node_id) return false;
+  const rule = sectionRuleFor(n);
+  return kind === "exec" ? !!rule.exec : !!rule.det;
+}
+
 // 卡片列表 → 节点模型（doSync=false 时只更内存，不触发后端同步）
 function syncItemsFromCards(kind, doSync) {
   const n = findNode(selectedNodeId);
-  if (!n) return;
+  if (!n || !cardsAreLive(kind)) return;
   if (kind === "exec") {
-    n.executors = collectExecutors(n.executors || []);
+    n.executors = keepHiddenList(true, collectExecutors(n.executors || []), n.executors);
   } else {
-    n.detections = collectDetections(n.detections || []);
+    n.detections = keepHiddenList(true, collectDetections(n.detections || []), n.detections);
   }
   if (doSync !== false) debouncedSync(n.node_id);
 }
@@ -2908,7 +3095,7 @@ function syncItemsFromCards(kind, doSync) {
 // 重建只在切节点 / 器件库变动时做（见 refreshSignalSections）。
 function onCardTypeChanged(kind, card) {
   const n = findNode(selectedNodeId);
-  if (!n || !card) return;
+  if (!n || !card || !cardsAreLive(kind)) return;
 
   const isCustom = typeSelIsCustom(card);
   const customInp = card.querySelector('[data-field="type_custom"]');
@@ -2960,7 +3147,7 @@ function onCardTypeChanged(kind, card) {
 
 function onAddCard(kind) {
   const n = findNode(selectedNodeId);
-  if (!n) return;
+  if (!n || !cardsAreLive(kind)) return;
   if (kind === "exec") {
     const arr = collectExecutors(n.executors || []);
     arr.push(normalizeExecutorItem({}));
@@ -2978,7 +3165,7 @@ function onAddCard(kind) {
 
 function onRemoveCard(kind, index) {
   const n = findNode(selectedNodeId);
-  if (!n) return;
+  if (!n || !cardsAreLive(kind)) return;
   const arr = kind === "exec" ? collectExecutors(n.executors || []) : collectDetections(n.detections || []);
   if (index < 0 || index >= arr.length) return;
   arr.splice(index, 1);

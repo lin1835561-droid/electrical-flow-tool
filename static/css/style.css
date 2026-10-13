@@ -419,8 +419,7 @@ html, body {
   margin-top: 6px;
 }
 
-/* v1.5 报警标识：琥珀色卡片 —— 表达「这里有跨节点的共用约定」，与失败分支的红色区分开。
-   仅当信号角色是「报警指示（DO）」或已填过值时显示（见 refreshAlarmSection）。 */
+/* 报警内容：琥珀色卡片。非结构块一直显示，不按信号角色藏。 */
 #flow-alarm-section {
   margin-top: 10px;
   padding: 8px;
