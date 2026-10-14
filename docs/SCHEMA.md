@@ -1,7 +1,7 @@
 # 电气流程工具 — JSON Schema 定义
 
 > 建立于: 2026-09-16
-> 版本: **v1.9**（已关联步骤增加动作方向；同方向沿用检测时 DI 不重复计，2026-10-13）
+> 版本: **v1.10**（分支=同时开始，汇合=全部到齐再继续；保存时写当前版本号，2026-10-13）
 > 说明：这是整条工作流的**核心契约**。流程图编辑器输出这个结构，Agent 1-4从这里读取各自需要的字段子集并增强它。
 
 ---
@@ -28,7 +28,7 @@
 
 ```json
 {
-  "schema_version": "1.9",           // 版本号（必填）
+  "schema_version": "1.10",          // 版本号（必填）。保存和导出一律写当前版本，不沿用文件里的旧号
   "project": { ... },                // 项目元信息
   "devices": [ ... ],                // 器件库（v1.1 新增）
   "nodes": [ ... ],                  // SFC 节点（拖拽编辑器的产出）
@@ -47,7 +47,7 @@
 
 ```json
 {
-  "schema_version": "1.9",              // 版本号（必填）
+  "schema_version": "1.10",             // 版本号（必填）。保存和导出一律写当前版本，不沿用文件里的旧号
   "project": {
     "name": "string",                   // 项目名称（必填）
     "equipment_name": "string",          // 设备名称（必填）
@@ -140,8 +140,9 @@
       "action_direction": "enum[same|reverse]|null", // v1.9 已关联步骤必填。same=同方向（再次执行），reverse=反方向（复位/返回）。没关联时为 null
       "same_position": "boolean|null",       // v1.9 仅伺服/电动推杆且 same 时有意义。true=同一位置沿用检测；false=换位置自己填；不适用为 null
       "max_retry_count": "integer|null",     // 重试计数器上限（仅 decision 类型用，超次数报警）
-      "alarm_tag": "string"                  // 报警内容（v1.5 引入 / v1.6 扩展语义）：内容相同 = 同一条报警，Agent 据此合并；
+      "alarm_tag": "string",                 // 报警内容（v1.5 引入 / v1.6 扩展语义）：内容相同 = 同一条报警，Agent 据此合并；
                                              // 只是参考信息，不要求配 DO 输出点（见 §2.5）。字段名保持 alarm_tag 以兼容旧数据
+      "join_mode": "enum[and]|null"          // v1.10 仅汇合为 "and"（全部入线完成才继续）。其它类型是 null
     },
 
     "notes": "string",                   // 备注
@@ -198,7 +199,11 @@
 
 ### flow 衔接规则
 
-- 多条入线到同一节点 = AND关系（所有前置完成才进入此步）
+- **汇合（v1.10）**：`type=merge` 的 `flow.join_mode` 固定是 `"and"`。意思是：所有进来的路都做完，才走它的下一步。旧文件没有这个键，读进来时补上，原来的下一步不动。
+- **分支（v1.10）**：`type=branch` 不是二选一。`outcomes[]` 里每一条都是同时开始的动作（`action_type` 为 `parallel`）。`on_success_next_step` 和 `on_fail_next_step` 在分支上是空的，**不要**把它们当成唯一下一步。
+- **普通步骤**：成功出线最多一条，写在 `on_success_next_step`。编辑器里如果再拉一条成功线，会在中间自动插入一个分支，变成「这一步 → 分支 → 两条同时开始」。
+- **判断**：仍是成功一条、失败一条，不插入分支。
+- 多条入线到同一个普通步骤，也是要等都到了才进入（和汇合同一个意思）。需要把「等齐」写明白时，用汇合块。
 - `on_fail_action` = `alarm_stop` 会跳转到虚拟的 END 节点
 - 最后一个 Step 的 `on_success_next_step` 指向 null（隐含 END）
 - **同一台设备**：同一台执行机构的多步（气缸伸出/缩回、伺服送袋/回位、电动推杆推出/收回）分几步录入。侧栏选「关联到之前的动作」后写入 `flow.related_action_id`。Agent 用连通分量把连在一起的节点当成**一台**，点数只算一次。⚠️ 不是两两配对：N5 / N10 / N18 都指回同一步时仍是 1 个 DO。
@@ -239,6 +244,53 @@
 - `max_retry_count > 0` 时 Agent 生成计数器逻辑（PLC 计数器指令 + 超阈值报警跳转）
 - `on_fail_next_step` 可以指向编号更小的节点（实现循环）
 - 画布上 "+" 手柄允许拉出两条线：success（绿）/ fail（红）
+- 判断块再拉成功线时，仍是盖住原来的那一条，**不会**自动插入分支
+
+### 2.6 分支与汇合（v1.10）
+
+分支表示**同时开始**。汇合表示**全部到齐再继续**。写 PLC 的人靠这两处把「一起动」和「做完再做下一步」分开。
+
+```json
+{
+  "node_id": 23,
+  "name": "延时0.5s",
+  "type": "step",
+  "flow": { "on_success_next_step": 30 }
+}
+```
+
+```json
+{
+  "node_id": 30,
+  "name": "分支1",
+  "type": "branch",
+  "flow": { "on_success_next_step": null, "on_fail_next_step": null, "join_mode": null },
+  "outcomes": [
+    { "condition": "", "target_node": 24, "action_type": "parallel" },
+    { "condition": "", "target_node": 10, "action_type": "parallel" }
+  ]
+}
+```
+
+上面的例子：延时 0.5 秒做完后，「伺服输送送袋子」（#24）和「取袋气缸上升到位」（#10）**一起开始**。下一步在分支的 `outcomes[]` 里，不在 `on_success_next_step`。
+
+```json
+{
+  "node_id": 3,
+  "name": "汇合1",
+  "type": "merge",
+  "flow": { "join_mode": "and", "on_success_next_step": 4 }
+}
+```
+
+汇合：每一条进来的路都完成了，才去 #4。
+
+| | 普通步骤 | 分支 | 汇合 | 判断 |
+|---|---|---|---|---|
+| 成功出线 | 最多 1 条 | 不限条数，同时开始 | 最多 1 条 | 1 条成功 |
+| 失败出线 | 可以有 | 没有（拉出去的都是同时开始） | 可以有 | 1 条失败 |
+| 下一步看哪里 | `flow.on_success_next_step` | `outcomes[]` 的全部 `target_node` | `flow.on_success_next_step`，且 `join_mode` 为 `and` | 成功 / 失败各一个字段 |
+| 再拉一条成功线 | 自动插入分支 | 再加一条同时开始的线 | 自动插入分支 | 盖住原来的成功线 |
 
 ### 2.5 报警内容 `flow.alarm_tag`（v1.5 引入 / v1.6 语义扩展）
 
@@ -495,6 +547,16 @@ Agent 1 汇总 BOM 时有**两个来源**：
 | **v1.7** | **2026-10-13** | ① `executors[]` 增加可选 **`io_config`** — 伺服先选 `control_bus=bus\|pulse`，再勾原点/极限/报警/脉冲/方向/清报警；电动推杆 `type=electric_actuator` 勾 1～2 路高速霍尔输入 + 伸出/缩回输出<br>② 这两类的 DI/DO **按勾选加总**，替换「每个动作 1 DO」。高速脉冲 DO、高速霍尔 DI 单独标记<br>③ `control_mode` **保留不删**。没写 `io_config` 且 `control_mode` 含「脉冲」的旧伺服仍算 1 个高速 DO<br>④ 勾选写在流程节点上，不进器件库。本版不做选型 |
 | **v1.8** | **2026-10-13** | `flow.related_action_id` **不再限气缸 / 阀**。任何执行机构的多步都能关联成同一台设备。连通分量内：勾选点取并集、每个点只计一次；气缸 / 阀仍是每台 1 个 DO。计数函数 `count_linked_executor_io()`。没关联的两台伺服仍算两台。取袋机 23 节点的气缸/阀 3 DO、DI=6 不变 |
 | **v1.9** | **2026-10-13** | 已关联步骤新增 **`flow.action_direction`**（`same` 同方向 / `reverse` 反方向）和 **`flow.same_position`**（仅伺服、电动推杆在同方向时：是否同一位置）。同方向且沿用检测时，本步 `detections[]` 不另计 DI；反方向各计。没填方向的旧数据仍按 v1.8 每条检测各计。侧栏收起信号角色和执行机构，只藏不删。取袋机：#10 反方向、#18 同方向沿用 #5、#22 反方向；DI 仍是 6（这三步本来就没有自己的检测） |
+| **v1.10** | **2026-10-13** | ① **分支 = 同时开始**。`outcomes[]` 列出全部目标，`action_type` 为 `parallel`。分支上的 `on_success_next_step` 为空<br>② **普通步骤成功出线仍只有一条**。再拉一条成功线时，编辑器在中间插入分支<br>③ **汇合** `flow.join_mode` 固定 `"and"`：全部入线完成才继续<br>④ **判断**的成功/失败不变<br>⑤ 保存、导出的 `schema_version` 一律写当前版本。打开旧文件时补缺的字段，已有内容保留。取袋机点数不变（DI=6，气缸/阀 DO=3） |
+
+### v1.9 → v1.10 迁移规则（下游 Agent 对照）
+
+1. **版本号。** 旧文件顶上可能仍写着 `"1.6"` 或 `"1.9"`，里面却已经有 `action_direction`。读入和导出都改成 `"1.10"`。不要因为版本号旧就把新字段丢掉，也不要因为版本号新就改写用户填过的方向。
+2. **缺的流程字段补默认值。** 没有 `action_direction` 的仍是 `null`（检测按每条各计，和 v1.9 一样）。没有 `same_position` 的是 `null`。没有 `join_mode` 的：汇合补 `"and"`，其它补 `null`。
+3. **分支。** `type === "branch"` 时，同时开始的目标 = `outcomes[]` 里每一条的 `target_node`。`action_type` 为 `parallel`。`on_success_next_step` 是空的，不要拿它当唯一下一步。旧分支如果只在 `on_success_next_step` 里写了一个目标，读入时把这个目标收进 `outcomes[]`，字段本身清空。
+4. **汇合。** `type === "merge"` 且 `flow.join_mode === "and"`：等所有入线都完成，再走 `on_success_next_step`。
+5. **普通步骤和判断。** 下一步仍看 `on_success_next_step` / `on_fail_next_step`。判断的两条线含义不变。
+6. **点数不变。** 分支和汇合不占 IO。取袋机仍是 DI=6、气缸/阀 DO=3。
 
 ### v1.8 → v1.9 迁移规则（下游 Agent 对照）
 

@@ -180,6 +180,7 @@ function drawConnection(conn, sourceNode, targetNode) {
   const tgt = targetNode || conn.targetNode;
   const actionType = conn.actionType || "on_success";
   const isFail = actionType === "on_fail";
+  const isParallel = actionType === "parallel";
 
   const g = svgEl("g", {
     class: "connection connection-" + actionType + (conn.selected ? " selected" : ""),
@@ -220,20 +221,15 @@ function drawConnection(conn, sourceNode, targetNode) {
     fill: color,
     "text-anchor": "middle"
   });
-  label.textContent = isFail ? "✗失败" : "✓成功";
+  label.textContent = isFail ? "✗失败" : (isParallel ? "同时" : "✓成功");
   g.appendChild(label);
 
   return g;
 }
 
 // 从节点的 outcomes 推导连线列表（目标节点不存在的线不画，作为级联清理兜底）
-// phase3-update2-004 R8 Step 1：双读过渡。
-// 画布连线历史上只读 outcomes[]，若直接停写 outcomes 会让存量节点的连线消失。
-// 现在改为「outcomes 优先 + flow 兜底」：
-//   - 存量数据（只有 outcomes）→ 走老分支，行为与之前完全一致
-//   - 新数据（outcomes 与 flow 都写了）→ outcomes 优先，去重后结果相同
-//   - 只有 flow 的数据（outcomes 已停写/ 被清）→ 由 flow 兜底画出，不会丢线
-// Step 2/3：验证通过后再评估是否移除 outcomes 写入（createConnection / bindFlowBindings）。
+// outcomes 优先，flow 只补 outcomes 里还没有的那条。
+// 同一条线按「类型 + 目标」去重，这样分支上多条同时开始的线都会画出来。
 function deriveConnections(nodes) {
   const byId = {};
   (nodes || []).forEach(function (n) { byId[n.node_id] = n; });
@@ -246,8 +242,9 @@ function deriveConnections(nodes) {
       if (targetId === null || targetId === undefined) return;
       const tgt = byId[targetId];
       if (!tgt) return;
-      if (seen[actionType]) return;
-      seen[actionType] = true;
+      const key = actionType + ":" + targetId;
+      if (seen[key]) return;
+      seen[key] = true;
       out.push({
         actionType: actionType,
         sourceId: n.node_id,
@@ -257,14 +254,24 @@ function deriveConnections(nodes) {
       });
     }
 
-    // 1) 权威来源（现状）：outcomes[]
+    if (n.type === "branch") {
+      (n.outcomes || []).forEach(function (o) {
+        if (!o) return;
+        push("parallel", o.target_node);
+      });
+      const f = (n.flow && typeof n.flow === "object") ? n.flow : null;
+      if (f) {
+        push("parallel", f.on_success_next_step);
+        push("parallel", f.on_fail_next_step);
+      }
+      return;
+    }
+
     (n.outcomes || []).forEach(function (o) {
       if (!o) return;
       push(o.action_type || "on_success", o.target_node);
     });
 
-    // 2) 兜底来源：flow.on_success_next_step / flow.on_fail_next_step
-    //只有 outcomes 里没有该出线类型时才补，避免与上面重复
     const f = (n.flow && typeof n.flow === "object") ? n.flow : null;
     if (f) {
       push("on_success", f.on_success_next_step);
@@ -272,6 +279,14 @@ function deriveConnections(nodes) {
     }
   });
   return out;
+}
+
+function sameConnection(selected, conn) {
+  if (!selected || !conn) return false;
+  if (Number(selected.sourceId) !== Number(conn.sourceId)) return false;
+  if ((selected.actionType || "") !== (conn.actionType || "")) return false;
+  if (selected.targetId === null || selected.targetId === undefined || selected.targetId === "") return false;
+  return Number(selected.targetId) === Number(conn.targetId);
 }
 
 // 只重绘连线层（拖动节点时跟随用，不动节点层与选中层）
@@ -282,9 +297,7 @@ function redrawConnections(nodes, selectedConnection) {
 
   const selected = selectedConnection || null;
   deriveConnections(nodes).forEach(function (c) {
-    if (selected && selected.sourceId === c.sourceId && selected.actionType === c.actionType) {
-      c.selected = true;
-    }
+    if (sameConnection(selected, c)) c.selected = true;
     connLayer.appendChild(drawConnection(c));
   });
 }
@@ -314,9 +327,7 @@ function renderAll(nodes, connections, selectedId, selectedConnection) {
   const conns = connections || deriveConnections(nodes);
   const connLayer = layer("connections-layer");
   conns.forEach(function (c) {
-    if (selected && selected.sourceId === c.sourceId && selected.actionType === c.actionType) {
-      c.selected = true;
-    }
+    if (sameConnection(selected, c)) c.selected = true;
     if (connLayer) connLayer.appendChild(drawConnection(c));
   });
 

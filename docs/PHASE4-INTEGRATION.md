@@ -1,7 +1,7 @@
 # Phase 4 Agent — Phase 3 数据语义说明书
 
 > 建立于: 2026-10-06
-> 契约版本: **Schema v1.9**（2026-10-13：已关联步骤有动作方向；同方向沿用检测时 DI 不重复计）
+> 契约版本: **Schema v1.10**（2026-10-13：分支是同时开始，汇合是全部到齐再继续；文件版本号写当前值）
 > 说明：Phase 3（流程图编辑器）输出的 JSON 结构，和 Phase 4 Agent（选型推理/IO分配/BOM）之间的**数据契约**。读这份文档就能理解 Phase 3 产出的全部数据含义，不需要回看 Phase 3 的编辑历史。
 
 ---
@@ -10,7 +10,7 @@
 
 ```json
 {
-  "schema_version": "1.9",
+  "schema_version": "1.10",
   "project": { ... },
   "devices": [ ... ],
   "nodes": [ ... ],
@@ -45,7 +45,7 @@ Agent **只需关注 `project`、`devices` 和 `nodes`**。这是所有推理的
 |------|------|------|
 | `node_id` | integer | 唯一编号，从 1 递增 |
 | `name` | string | 动作名称 |
-| `type` | enum | `step`（普通步）、`merge`（汇合）、`branch`（分支）、`end`（结束）、`decision`（条件判断+重试计数，v1.4） |
+| `type` | enum | `step`（普通步）、`merge`（汇合：全部入线完成才继续）、`branch`（分支：每条出线同时开始）、`end`（结束）、`decision`（条件判断+重试计数，v1.4） |
 
 **关键：** type = SFC 流程结构；节点是否对应物理器件，看 `executors[]` 是否有元素。
 
@@ -174,6 +174,7 @@ Agent **只需关注 `project`、`devices` 和 `nodes`**。这是所有推理的
 | `same_position` | **是否同一位置（v1.9）** — 只问伺服 / 电动推杆，且方向是 `same`。`true` 沿用对方检测；`false` 自己填。其它情况 `null` |
 | `max_retry_count` | **重试计数上限** — 仅 decision 类型使用；Agent 读到此值 >0 时生成计数器逻辑 + 超阈值报警跳转 |
 | `alarm_tag` | **报警内容（v1.5 引入 / v1.6 语义扩展）** — 内容相同的多个节点 = 同一条报警，Agent 按值合并（见下方 §3.5）。`""` = 未指定；中英文均可（只做精确字符串比较）。⚠️ 只是**参考信息**，**不是 IO 依据**；要占输出点靠信号角色 `alarm_output` |
+| `join_mode` | **汇合方式（v1.10）** — 只有汇合块是 `"and"`：全部入线都完成，才走 `on_success_next_step`。其它类型是 `null` |
 
 **前置条件推导（重要）**：
 
@@ -184,6 +185,19 @@ v1.2 起，不再使用 `entry_condition` 或 `entry_devices[]`。前置条件�
 3. 上游节点 U 的 `detections[].signal_alias` 就是触发 N 的条件信号
 
 Agent 需要用此方法构建完整的依赖关系图。
+
+**同时开始和依次往下走（v1.10，写 PLC 必读）**：
+
+| 节点 | 怎么读下一步 |
+|------|----------------|
+| 普通步骤、结束 | 只有一条成功去向：`flow.on_success_next_step` |
+| 判断 | 成功走 `on_success_next_step`，失败走 `on_fail_next_step`。含义与 v1.4 相同 |
+| **分支 `type=branch`** | **同时开始**。目标全部在 `outcomes[]`，每条 `action_type` 为 `parallel`，`target_node` 就是要一起启动的那一步。`on_success_next_step` 是空的，不要只读它 |
+| **汇合 `type=merge`** | **全部到齐再继续**。`flow.join_mode` 为 `"and"`。等每一条入线都完成，再走 `on_success_next_step` |
+
+例子：步骤「延时0.5s」的 `on_success_next_step` 指向一个分支；该分支的 `outcomes` 里有「伺服输送送袋子」和「取袋气缸上升到位」。延时结束后这两步一起开始，不是先做完一个再做下一个。
+
+旧文件里的分支如果只写了 `on_success_next_step`、没有 `parallel` 出线，读入时那个目标会收进 `outcomes[]`，单一下一步清空。已有的动作方向、检测、备注都保留。
 
 ### 2.6 devices[] — 器件库
 
@@ -206,7 +220,7 @@ Agent 需要用此方法构建完整的依赖关系图。
 | # | v1.1 写法 | v1.4 应该怎么写 |
 |---|-----------|-----------------|
 | 1 | 从 `flow.entry_devices[]` 额外计 DI | **删除**——前置条件从图拓扑推导，不再单独统计 entry_devices |
-| 2 | 读 `outcomes[]` 数组仅用于画布渲染 | **保留**。Agent 仍可通过 outcomes 或 flow.* 读取出线路径（两者同步） |
+| 2 | 读 `outcomes[]` 数组仅用于画布渲染 | **普通步骤**仍以 `flow.on_success_next_step` 为唯一下一步。**分支（v1.10）例外**：同时开始的目标以 `outcomes[]`（`action_type=parallel`）为准，`on_success_next_step` 为空 |
 | 3 | 函数 option 含 `operator_action` | **恢复**。语义为"HMI软触发 · 不占物理IO"，Agent 跳过此类节点 IO 计数 |
 | 4 | `actuator_output` 的 detection section 隐藏 | **注意**——actuator_output 现允许配 detection（配套反馈） |
 | 5 | 其余同 v1.1：executors[]/detections[] 按元素计数 | ✅ 不变 |
@@ -220,6 +234,7 @@ Agent 需要用此方法构建完整的依赖关系图。
 | — | — | **v1.7** 伺服 / 电动推杆按 `io_config` 勾选加总，高速点单独标记（见 §3.6）。没写 `io_config` 的旧伺服仍按 v1.6 |
 | — | — | **v1.8** `related_action_id` 不再限气缸 / 阀。连通的节点是同一台，勾选点取并集（见 §3.3） |
 | — | — | **v1.9** 已关联步骤用 `action_direction` 区分同方向 / 反方向。同方向沿用检测时 DI 不重复计（见 §3.3） |
+| — | — | **v1.10** 分支的 `outcomes[]` 是同时开始的全部目标。汇合的 `join_mode` 为 `and`。版本号以保存时的当前值为准（见 §2.5 末） |
 
 ### 3.1 IO 推导规则
 
@@ -476,13 +491,16 @@ THEN → 视为【同一条报警】：
 | 查某颗器件的权威参数 | `devices[]` 按 `device_id` 查 |
 | 推断前置条件 | 反向邻接表：谁指向这个节点 |
 | 推断需要哪些配套元件 | 参照 training samples 中的 `hidden_components` 模式 |
+| 找出同时开始的几步 | `type=branch` 的 `outcomes[]`，每条 `action_type=parallel` |
+| 找出要等齐再继续的地方 | `type=merge` 且 `flow.join_mode` 为 `and` |
 
 ---
 
 ## 八、版本管理
 
-- **Schema v1.9**：本文件描述的最终结构
+- **Schema v1.10**：本文件描述的最终结构
 - Schema 变更需同时更新本文件与 `docs/SCHEMA.md`
+- v1.10 相对 v1.9：分支表示同时开始（`outcomes[]` / `parallel`）；汇合 `join_mode=and` 表示全部入线完成才继续。保存和导出写当前版本号。打开旧文件只补缺的字段（§2.5）
 - v1.9 相对 v1.8：已关联步骤增加 `action_direction` / `same_position`。同方向沿用检测时，本步检测 DI 不重复计；反方向各计（§3.3）
 - v1.8 相对 v1.7：`related_action_id` 适用所有执行机构。连通的节点是同一台，勾选点取并集（§3.3）。气缸 / 阀仍是每台 1 个 DO
 - v1.7 相对 v1.6：伺服 / 电动推杆的 DI、DO 改按 `executors[].io_config` 勾选加总（§3.6）。旧节点没有该键时，数法与 v1.6 相同

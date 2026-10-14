@@ -36,7 +36,8 @@ function hcOwn(obj, key) {
 }
 
 // 取节点的出线。**保留「指向不存在的节点」的悬空边**，这是体检要抓的。
-// 口径与 svg-render.js 的 deriveConnections 一致：outcomes 优先 + flow 兜底 + 按类型去重。
+// 口径与 svg-render.js 的 deriveConnections 一致：outcomes 优先 + flow 兜底。
+// 分支上的每条出线都算（同时开始），不能按类型收成一条。
 // 区别只有一点：deriveConnections 会把悬空边丢掉（画不出来），体检必须留着。
 function hcRawOutEdges(n) {
   var seen = {};
@@ -44,9 +45,21 @@ function hcRawOutEdges(n) {
 
   function push(actionType, targetId) {
     if (targetId === null || targetId === undefined) return;
-    if (seen[actionType]) return;
-    seen[actionType] = true;
+    var key = actionType + ":" + targetId;
+    if (seen[key]) return;
+    seen[key] = true;
     res.push({ actionType: actionType, targetId: targetId });
+  }
+
+  if (n.type === "branch") {
+    (n.outcomes || []).forEach(function (o) {
+      if (!o) return;
+      push("parallel", o.target_node);
+    });
+    var bf = (n.flow && typeof n.flow === "object") ? n.flow : {};
+    push("parallel", bf.on_success_next_step);
+    push("parallel", bf.on_fail_next_step);
+    return res;
   }
 
   (n.outcomes || []).forEach(function (o) {
@@ -160,7 +173,7 @@ function runHealthCheck(list) {
       nodeId: src.node_id,
       message: hcLabel(src) + " 有一条出线指向的块已经不存在了",
       detail: "目标 #" + d.targetId + " 在图上找不到（" +
-              (d.actionType === "on_fail" ? "失败" : "成功") + "路径）。" +
+              (d.actionType === "on_fail" ? "失败" : (d.actionType === "parallel" ? "同时开始" : "成功")) + "路径）。" +
               "多半是之前删过那个块、但这条引用还留在数据里 —— 导出给 Agent 会变成一条走不通的线。"
     });
   });

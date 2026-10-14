@@ -15,7 +15,7 @@ let panState = null;       // 平移拖动中 {startX, startY, panX, panY}
 let connectionMode = false;      // 是否处于连线模式中（属性面板按钮的备选入口）
 let connectionSourceId = null;   // 连线的源节点 ID
 let pendingTargetId = null;      // 已点击、等待选择类型的目标节点 ID
-let selectedConnection = null;   // {sourceId, actionType} 当前选中的连线
+let selectedConnection = null;   // {sourceId, actionType, targetId} 当前选中的连线
 
 // phase3-update2-006：'+' 手柄改为「按住 → 拉线 → 拖到目标块 → 松手」
 let dragConn = null;             // {sourceId, curX, curY, hoverTargetId} 拖拽连线进行中的状态
@@ -26,7 +26,9 @@ const ZOOM_STEP = 0.1;
 const SNAP = 20;           // 吸附网格步长
 
 const TYPE_NAMES = { step: "步骤", merge: "汇合", branch: "分支", end: "结束", decision: "判断" };
-const ACTION_NAMES = { on_success: "成功", on_fail: "失败" };
+const ACTION_NAMES = { on_success: "成功", on_fail: "失败", parallel: "同时" };
+// 导出文件的版本号。不要抄工程文件里的旧号（曾经一直停在 1.6）。
+const SCHEMA_VERSION = "1.10";
 
 // ====== 工具函数 ======
 function findNode(id) {
@@ -663,7 +665,9 @@ function beginDragConnection(sourceId, evt) {
   // 命中测试：光标下如果是节点（且不是自己），就高亮它
   updateDragHover(evt);
   drawDragLine();
-  setStatus("拖到目标块上松手连线（Esc 取消）");
+  setStatus(src.type === "branch"
+    ? "拖到目标块上松手：这条线和分支上已有的线同时开始（Esc 取消）"
+    : "拖到目标块上松手连线（Esc 取消）");
 }
 
 // 拖拽过程中更新悬停目标（用坐标反查，不依赖事件冒泡，稳）
@@ -704,6 +708,12 @@ function finishDragConnection(evt) {
     // T015：松手落在空处 → 整条连线操作作废。
     // 这里必须走 exitConnectionMode，否则连接态与类型弹窗会留成「关不掉」的状态。
     exitConnectionMode("已取消连线（松手处不是目标节点）");
+    return;
+  }
+
+  const srcNode = findNode(sourceId);
+  if (srcNode && srcNode.type === "branch") {
+    addParallelTarget(sourceId, hitId);
     return;
   }
 
@@ -794,7 +804,183 @@ function chooseConnectionType(actionType) {
   hideTypePopup();
   exitConnectionMode(null);
   if (fromId === null || fromId === undefined || toId === null || toId === undefined) return;
-  createConnection(fromId, toId, actionType);
+  commitDrawnConnection(fromId, toId, actionType);
+}
+
+// 普通步骤的那一条成功出线。没有则返回 null。
+function successTargetOf(n) {
+  if (!n) return null;
+  const list = n.outcomes || [];
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i];
+    if (!o || o.target_node === null || o.target_node === undefined) continue;
+    if (o.action_type === "on_success" || !o.action_type) return o.target_node;
+  }
+  const f = n.flow || {};
+  if (f.on_success_next_step === null || f.on_success_next_step === undefined) return null;
+  return f.on_success_next_step;
+}
+
+// 分支上的出线全部改成「同时开始」，单一下一步清空。目标不丢。
+function normalizeBranchOutcomes(n) {
+  if (!n || n.type !== "branch") return;
+  const flow = ensureFlow(n);
+  const targets = [];
+  const cleaned = [];
+  function add(id, condition) {
+    if (id === null || id === undefined || id === "") return;
+    const num = Number(id);
+    if (!isFinite(num)) return;
+    if (targets.indexOf(num) >= 0) return;
+    targets.push(num);
+    cleaned.push({
+      condition: typeof condition === "string" ? condition : "",
+      target_node: num,
+      action_type: "parallel"
+    });
+  }
+  (n.outcomes || []).forEach(function (o) {
+    if (o) add(o.target_node, o.condition);
+  });
+  add(flow.on_success_next_step, "");
+  add(flow.on_fail_next_step, "");
+  n.outcomes = cleaned;
+  flow.on_success_next_step = null;
+  flow.on_fail_next_step = null;
+}
+
+// 用户拉完一条线之后怎么落：
+// 分支 → 再加一条同时开始的线
+// 判断 → 仍是成功 / 失败各一条（后画的盖住同类型的旧线）
+// 普通步骤、汇合、结束 → 成功线最多一条；再画第二条成功线就在中间插入分支
+async function commitDrawnConnection(fromId, toId, actionType) {
+  const src = findNode(fromId);
+  if (!src || !findNode(toId) || fromId === toId) {
+    setStatus("连线失败");
+    return false;
+  }
+  if (src.type === "branch") return addParallelTarget(fromId, toId);
+  if (src.type === "decision" || actionType === "on_fail") {
+    return createConnection(fromId, toId, actionType);
+  }
+  const existing = successTargetOf(src);
+  if (existing === null || existing === undefined) {
+    return createConnection(fromId, toId, "on_success");
+  }
+  if (Number(existing) === Number(toId)) {
+    setStatus("这条成功线已经连到 #" + toId);
+    return false;
+  }
+  return insertBranchBetween(fromId, existing, toId);
+}
+
+async function putNodeFlow(nodeId, outcomes, flow) {
+  const res = await fetch("/api/nodes/" + nodeId, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ outcomes: outcomes, flow: flow })
+  });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  return res.json();
+}
+
+// 从分支再拉一条线：和已有出线同时开始。
+async function addParallelTarget(fromId, toId) {
+  const src = findNode(fromId);
+  const tgt = findNode(toId);
+  if (!src || !tgt || fromId === toId) { setStatus("连线失败"); return false; }
+  normalizeBranchOutcomes(src);
+  const exists = (src.outcomes || []).some(function (o) {
+    return o && Number(o.target_node) === Number(toId);
+  });
+  if (exists) {
+    setStatus("分支已经连到 #" + toId);
+    return false;
+  }
+  src.outcomes.push({ condition: "", target_node: toId, action_type: "parallel" });
+  const flow = ensureFlow(src);
+  flow.on_success_next_step = null;
+  flow.on_fail_next_step = null;
+  try {
+    const saved = await putNodeFlow(fromId, src.outcomes, src.flow);
+    src.outcomes = Array.isArray(saved.outcomes) ? saved.outcomes : src.outcomes;
+    src.flow = (saved.flow && typeof saved.flow === "object") ? saved.flow : src.flow;
+    render();
+    setStatus("分支 #" + fromId + " 增加一条同时开始的线 → #" + toId + " " + (tgt.name || ""));
+    return true;
+  } catch (err) {
+    setStatus("连线保存失败：" + err.message);
+    return false;
+  }
+}
+
+// 普通步骤已有一条成功线，用户又拉了一条：在中间插入分支，两条目标同时开始。
+async function insertBranchBetween(fromId, oldTarget, newTarget) {
+  const src = findNode(fromId);
+  if (!src) return false;
+  const pos = freeSlotNear(
+    typeof src.x === "number" ? src.x : GRID_ORIGIN_X,
+    typeof src.y === "number" ? src.y : GRID_ORIGIN_Y
+  );
+  let oldCondition = "";
+  (src.outcomes || []).forEach(function (o) {
+    if (o && o.action_type === "on_success" && Number(o.target_node) === Number(oldTarget)) {
+      oldCondition = o.condition || "";
+    }
+  });
+
+  let branch;
+  try {
+    const res = await fetch("/api/nodes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: nextNodeName("branch"),
+        type: "branch",
+        canvas: { x: pos.x, y: pos.y },
+        outcomes: [
+          { condition: oldCondition, target_node: oldTarget, action_type: "parallel" },
+          { condition: "", target_node: newTarget, action_type: "parallel" }
+        ],
+        flow: { on_success_next_step: null, on_fail_next_step: null, join_mode: null }
+      })
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    branch = normalizeNodeItems(await res.json());
+    branch.x = pos.x;
+    branch.y = pos.y;
+  } catch (err) {
+    setStatus("插入分支失败：" + err.message);
+    return false;
+  }
+
+  const flow = ensureFlow(src);
+  src.outcomes = (src.outcomes || []).filter(function (o) {
+    return o && o.action_type !== "on_success";
+  });
+  src.outcomes.push({ condition: "", target_node: branch.node_id, action_type: "on_success" });
+  flow.on_success_next_step = branch.node_id;
+
+  try {
+    const saved = await putNodeFlow(fromId, src.outcomes, src.flow);
+    src.outcomes = Array.isArray(saved.outcomes) ? saved.outcomes : src.outcomes;
+    src.flow = (saved.flow && typeof saved.flow === "object") ? saved.flow : src.flow;
+  } catch (err) {
+    nodes.push(branch);
+    render();
+    setStatus("分支已建好，但上一步没改成功：" + err.message);
+    return false;
+  }
+
+  nodes.push(branch);
+  render();
+  const oldNode = findNode(oldTarget);
+  const newNode = findNode(newTarget);
+  setStatus("已插入分支 #" + branch.node_id + "：#" + fromId + " 做完后，#" +
+    oldTarget + " " + ((oldNode && oldNode.name) || "") + " 和 #" +
+    newTarget + " " + ((newNode && newNode.name) || "") + " 同时开始");
+  showToast("已自动加上分支，两条路同时开始", "ok");
+  return true;
 }
 
 // 创建连线：写本节点 outcomes + flow，再 PUT 落库
@@ -839,13 +1025,23 @@ async function createConnection(fromId, toId, actionType) {
 }
 
 // 移除某条出线（属性面板「出线管理」里的删除按钮 / 选中连线后按 Delete）
-async function removeConnection(nodeId, actionType) {
+async function removeConnection(nodeId, actionType, targetId) {
   const n = findNode(nodeId);
   if (!n) return false;
-  n.outcomes = (n.outcomes || []).filter(function (o) { return !o || o.action_type !== actionType; });
-  if (n.flow && typeof n.flow === "object") {
-    if (actionType === "on_success") n.flow.on_success_next_step = null;
-    if (actionType === "on_fail") n.flow.on_fail_next_step = null;
+  if (n.type === "branch" || actionType === "parallel") {
+    n.outcomes = (n.outcomes || []).filter(function (o) {
+      return !o || Number(o.target_node) !== Number(targetId);
+    });
+    if (n.flow && typeof n.flow === "object") {
+      n.flow.on_success_next_step = null;
+      n.flow.on_fail_next_step = null;
+    }
+  } else {
+    n.outcomes = (n.outcomes || []).filter(function (o) { return !o || o.action_type !== actionType; });
+    if (n.flow && typeof n.flow === "object") {
+      if (actionType === "on_success") n.flow.on_success_next_step = null;
+      if (actionType === "on_fail") n.flow.on_fail_next_step = null;
+    }
   }
   clearConnectionSelection(false);
   try {
@@ -867,8 +1063,8 @@ async function removeConnection(nodeId, actionType) {
   }
 }
 
-function selectConnection(sourceId, actionType) {
-  selectedConnection = { sourceId: sourceId, actionType: actionType };
+function selectConnection(sourceId, actionType, targetId) {
+  selectedConnection = { sourceId: sourceId, actionType: actionType, targetId: targetId };
   render();
   setStatus("已选中连线：#" + sourceId + " 的" + (ACTION_NAMES[actionType] || actionType) + "路径（按 Delete 删除）");
 }
@@ -928,7 +1124,9 @@ function ensureFlow(n) {
     action_direction: (f.action_direction === "same" || f.action_direction === "reverse")
       ? f.action_direction : null,
     // 伺服 / 电动推杆「是否同一位置」。只认布尔。藏起来不清成 false。
-    same_position: f.same_position === true ? true : (f.same_position === false ? false : null)
+    same_position: f.same_position === true ? true : (f.same_position === false ? false : null),
+    // 汇合固定是「全部到齐再继续」。其它块没有这个意思，写成 null，不要写成 false。
+    join_mode: n.type === "merge" ? "and" : null
   };
   return n.flow;
 }
@@ -1797,7 +1995,7 @@ async function exportProjectJSON() {
     const project = await res.json();
 
     output = {
-      schema_version: project.schema_version || "1.1",
+      schema_version: SCHEMA_VERSION,
       project: project.project || {},
       devices: Array.isArray(project.devices) ? project.devices : [],
       nodes: Array.isArray(project.nodes) ? project.nodes : []
@@ -2385,9 +2583,14 @@ function refreshSignalSections() {
 
   const rule = sectionRuleFor(n);
   if (hintEl && rule.structure) {
-    let text = rule.leftover
-      ? "这是汇合、分支或结束，只表示流程怎么走，不填电气器件。这块上还留着以前填的器件。要清掉的话，先把类型改回「步骤」，在对应地方清空，再改回来。"
-      : "这是汇合、分支或结束，只表示流程怎么走，不填电气器件，所以没有信号角色、执行机构和检测元件。";
+    let text = n.type === "branch"
+      ? "分支：上一步做完后，从这里拉出去的每一条线同时开始。"
+      : n.type === "merge"
+        ? "汇合：所有进来的路都做完，才继续往下走。"
+        : "结束：流程走到这里停住。";
+    if (rule.leftover) {
+      text += " 这块上还留着以前填的器件。要清掉的话，先把类型改回「步骤」，在对应地方清空，再改回来。";
+    }
     if (rule.structLinkedLine && n.flow) {
       text += " 仍与 " + flowTargetLabel(n.flow.related_action_id) + " 为同一台。";
     }
@@ -3888,7 +4091,11 @@ function bindCanvas() {
     // 2) 点已有连线 → 选中该连线
     const connEl = evt.target.closest ? evt.target.closest(".connection") : null;
     if (connEl && !connectionMode && !dragConn) {
-      selectConnection(Number(connEl.getAttribute("data-source-id")), connEl.getAttribute("data-action-type"));
+      selectConnection(
+        Number(connEl.getAttribute("data-source-id")),
+        connEl.getAttribute("data-action-type"),
+        Number(connEl.getAttribute("data-target-id"))
+      );
       evt.preventDefault();
       return;
     }
@@ -3900,6 +4107,15 @@ function bindCanvas() {
       if (connectionMode) {
         if (id === connectionSourceId) {
           setStatus("不能连接到自身，请选择其他节点");
+          return;
+        }
+        const srcNode = findNode(connectionSourceId);
+        if (srcNode && srcNode.type === "branch") {
+          const sourceId = connectionSourceId;
+          const targetId = id;
+          exitConnectionMode(null);
+          addParallelTarget(sourceId, targetId);
+          evt.preventDefault();
           return;
         }
         pendingTargetId = id;
@@ -4057,7 +4273,7 @@ function bindKeyboard() {
     // 选中连线时 Delete 优先删连线
     if (selectedConnection) {
       const c = selectedConnection;
-      removeConnection(c.sourceId, c.actionType);
+      removeConnection(c.sourceId, c.actionType, c.targetId);
       return;
     }
     if (selectedNodeId === null || selectedNodeId === undefined) return;
@@ -4082,7 +4298,13 @@ function bindProperties() {
   });
   if (typeEl) typeEl.addEventListener("change", function () {
     const n = findNode(selectedNodeId);
-    if (n) { n.type = typeEl.value; render(); debouncedSync(n.node_id); }
+    if (n) {
+      n.type = typeEl.value;
+      if (n.type === "branch") normalizeBranchOutcomes(n);
+      else ensureFlow(n);
+      render();
+      syncNodeAll(n.node_id);
+    }
   });
   if (notesEl) notesEl.addEventListener("input", function () {
     const n = findNode(selectedNodeId);
