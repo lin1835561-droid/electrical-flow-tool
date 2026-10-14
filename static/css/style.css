@@ -233,6 +233,7 @@ html, body {
 }
 
 .properties-panel input[type="text"],
+.properties-panel input[type="number"],
 .properties-panel select,
 .properties-panel textarea {
   width: 100%;
@@ -247,6 +248,7 @@ html, body {
 }
 
 .properties-panel input[type="text"]:focus,
+.properties-panel input[type="number"]:focus,
 .properties-panel select:focus,
 .properties-panel textarea:focus {
   outline: none;
