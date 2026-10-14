@@ -15,6 +15,7 @@ from core.data_store import assemble_project, merge_project_fields
 from core.device_api import device_bp
 from core.node_api import node_bp
 from core.transfer_api import transfer_bp
+from core.type_api import type_bp
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = config.SECRET_KEY
@@ -24,6 +25,7 @@ app.json.sort_keys = False
 app.register_blueprint(node_bp)
 app.register_blueprint(device_bp)
 app.register_blueprint(transfer_bp)
+app.register_blueprint(type_bp)
 
 
 # TODO: 端点变多后按模块拆成 Blueprint（如 editor/api.py）

@@ -28,7 +28,7 @@ const SNAP = 20;           // 吸附网格步长
 const TYPE_NAMES = { step: "步骤", merge: "汇合", branch: "分支", end: "结束", decision: "判断" };
 const ACTION_NAMES = { on_success: "成功", on_fail: "失败", parallel: "同时" };
 // 导出文件的版本号。不要抄工程文件里的旧号（曾经一直停在 1.6）。
-const SCHEMA_VERSION = "1.14";
+const SCHEMA_VERSION = "1.15";
 
 // ====== 工具函数 ======
 function findNode(id) {
@@ -1772,11 +1772,23 @@ const EXECUTOR_TYPE_NAMES = {
   cylinder: "气缸",
   servo: "伺服",
   electric_actuator: "电动推杆",
+  vacuum: "吸盘/真空",
+  vfd: "变频电机",
+  motor: "普通电机",
+  heater: "加热",
+  stepper: "步进",
+  vibrator: "振动器",
   conveyor: "输送机",
   valve: "阀",
   indicator: "指示灯",
   emergency_stop: "急停",
   other: "其他"
+};
+
+const LEGACY_EXECUTOR_LABELS = {
+  valve: "阀",
+  indicator: "指示灯",
+  emergency_stop: "急停"
 };
 
 // BOM 分组：顺序即展示顺序
@@ -2233,12 +2245,35 @@ const EXECUTOR_TYPE_OPTIONS = [
   ["cylinder", "气缸"],
   ["servo", "伺服"],
   ["electric_actuator", "电动推杆"],
+  ["vacuum", "吸盘/真空"],
+  ["vfd", "变频电机"],
+  ["motor", "普通电机"],
+  ["heater", "加热"],
+  ["stepper", "步进"],
+  ["vibrator", "振动器"],
   ["conveyor", "输送机"],
-  ["valve", "阀"],
-  ["indicator", "指示灯"],
-  ["emergency_stop", "急停"],
   ["其他", "其他（自定义）"]
 ];
+
+const NEW_TYPE_VALUE = "__new_type__";
+const CYLINDER_END_SUFFIX = { extend: "伸出到位", retract: "缩回到位" };
+
+// 选了类型以后，卡片上只留跟这个类型有关的格子。没写的都藏起来，数据仍留在节点上。
+const EXEC_CARD_RULES = {
+  cylinder: { model: "型号", control: true, ends: true },
+  servo: { model: "驱动器型号", io: true },
+  electric_actuator: { model: "型号", spec: ["controller_model", "actuator_mode"], io: true },
+  vacuum: { model: "型号", spec: ["vacuum_detect", "vacuum_break"] },
+  vfd: { spec: ["power", "speed_mode", "reversible", "fault_signal"] },
+  motor: { spec: ["power", "direction_mode", "thermal_relay"] },
+  heater: { spec: ["power", "voltage", "temp_control"] },
+  stepper: { model: "驱动器型号", spec: ["home"], hint: "脉冲和方向各占一个输出，发脉冲的那个是高速输出。" },
+  vibrator: { spec: ["power", "speed_adjust"] },
+  conveyor: { model: "型号" },
+  valve: { model: "型号", control: true, legacy: true },
+  indicator: { model: "型号", legacy: true },
+  emergency_stop: { model: "型号", legacy: true }
+};
 
 const DETECTION_TYPE_OPTIONS = [
   ["", "（未选择）"],
@@ -2620,6 +2655,47 @@ function resolveDetectionRef(detections, ref) {
   return null;
 }
 
+function cleanSpec(raw) {
+  const r = asPlainDict(raw);
+  const out = {};
+  const texts = ["controller_model", "power", "voltage", "type_name"];
+  const choices = {
+    actuator_mode: ["comm", "pulse", "discrete"],
+    speed_mode: ["multi", "analog", "comm"],
+    direction_mode: ["single", "reversible"],
+    temp_control: ["meter", "plc"]
+  };
+  texts.forEach(function (key) {
+    const text = asStr(r[key]).trim();
+    if (text) out[key] = text;
+  });
+  Object.keys(choices).forEach(function (key) {
+    const text = asStr(r[key]).trim();
+    if (choices[key].indexOf(text) >= 0) out[key] = text;
+  });
+  ["vacuum_detect", "vacuum_break", "reversible", "fault_signal", "thermal_relay", "home", "speed_adjust"].forEach(function (key) {
+    if (r[key] === true) out[key] = true;
+  });
+  ["custom_di", "custom_do"].forEach(function (key) {
+    if (!Object.prototype.hasOwnProperty.call(r, key)) return;
+    const num = Number(r[key]);
+    if (isFinite(num) && num >= 0) out[key] = Math.round(num);
+  });
+  return Object.keys(out).length ? out : null;
+}
+
+function cleanFieldBag(raw) {
+  const r = asPlainDict(raw);
+  const out = {};
+  Object.keys(r).forEach(function (key) {
+    const name = asStr(key).trim();
+    if (!name) return;
+    const value = r[key];
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") out[name] = value;
+  });
+  return Object.keys(out).length ? out : null;
+}
+
 function normalizeExecutorItem(raw) {
   const r = asPlainDict(raw);
   const item = {
@@ -2636,10 +2712,16 @@ function normalizeExecutorItem(raw) {
   }
   const motion = normalizeMotion(r.motion);
   if (motion) item.motion = motion;
+  const spec = cleanSpec(r.spec);
+  if (spec) item.spec = spec;
+  const fields = cleanFieldBag(r.fields);
+  if (fields) item.fields = fields;
   return item;
 }
 
 function detectionDetailKeys(type) {
+  if (!type) return [];
+  if (asStr(type).indexOf("custom:") === 0) return [];
   return DETECTION_FIELDS_BY_TYPE[type] || ["measured_object"];
 }
 
@@ -2753,6 +2835,9 @@ function normalizeDetectionItem(raw) {
   }
   const legacy = cleanLegacyExecutor(r.legacy_executor);
   if (legacy) item.legacy_executor = legacy;
+  if (r.cylinder_end === "extend" || r.cylinder_end === "retract") item.cylinder_end = r.cylinder_end;
+  const fields = cleanFieldBag(r.fields);
+  if (fields) item.fields = fields;
   return item;
 }
 
@@ -2920,7 +3005,9 @@ const PANEL_SECTION_RULES = [
   // 方向是停止时不用再填。收起时不删 executors[].motion，也不删里面的旧开关。
   { id: "motion", preserve: true, show: function (ctx) {
       return !ctx.structure && ctx.asksMotion && ctx.direction !== "stop";
-    } }
+    } },
+  // 结束块没有下一步，不再放「连接节点」。
+  { id: "connect", preserve: true, show: function (ctx) { return ctx.kind !== "end"; } }
 ];
 
 function panelSectionById(id) {
@@ -2950,7 +3037,7 @@ function sectionRuleFor(node) {
       fn: false, exec: false, det: false, simple: false, structure: false,
       related: false, direction: false, samePosition: false,
       fail: false, timeout: false, duration: false, retry: false, alarm: false, structLinkedLine: false,
-      motion: false
+      motion: false, connect: false
     };
   }
   return {
@@ -2969,7 +3056,8 @@ function sectionRuleFor(node) {
     retry: sectionVisible("retry", node),
     alarm: sectionVisible("alarm", node),
     structLinkedLine: sectionVisible("structLinkedLine", node),
-    motion: sectionVisible("motion", node)
+    motion: sectionVisible("motion", node),
+    connect: sectionVisible("connect", node)
   };
 }
 
@@ -3036,6 +3124,7 @@ function refreshSignalSections() {
   showEl(fnSection, rule.fn);
   showEl(execSection, rule.exec);
   showEl(detSection, rule.det);
+  showEl(el("connection-section"), rule.connect);
   // 安全保护这类角色只需要器件与信号类型，不需要信号别名
   if (detSection) detSection.classList.toggle("hide-alias", !!rule.simple);
 
@@ -3048,11 +3137,12 @@ function refreshSignalSections() {
 
   // 只在「切换了节点」或「器件库变了」时重建卡片列表，
   // 常见的 render()（改名 / 拖动 / 保存）不重建，免得打断正在输入的那张卡
-  if (cardPanelNodeId !== n.node_id || cardPanelToken !== deviceToken) {
+  if (cardPanelNodeId !== n.node_id || cardPanelToken !== deviceToken || cardPanelTypeToken !== typeLibraryToken) {
     renderDeviceCards("exec");
     renderDeviceCards("detect");
     cardPanelNodeId = n.node_id;
     cardPanelToken = deviceToken;
+    cardPanelTypeToken = typeLibraryToken;
   }
   refreshMotionSection();
 }
@@ -3251,7 +3341,8 @@ function makeFreeParamRow(labelText, key, val) {
 }
 
 // 参数区 → parameters 对象：纯数字串收敛为 number，"20mm" 这类原样保留字符串
-function collectParams(container) {
+function collectParams(container, prior) {
+  if (!container || container.style.display === "none") return clonePlain(asPlainDict(prior));
   const result = {};
   if (!container) return result;
 
@@ -3336,45 +3427,43 @@ function clearHiddenIoChecks(box) {
   });
 }
 
-function readIoConfigFromBox(box, type) {
+function readIoConfigFromBox(box, type, priorCfg) {
+  const prior = priorCfg || {};
   const cfg = ExecutorIo.blankIoConfig();
   function on(key) {
     const inp = box.querySelector('[data-field="io_' + key + '"]');
-    return !!(inp && inp.checked);
+    if (!inp) return prior[key] === true;
+    const lab = inp.closest("[data-io-when]");
+    if (lab && lab.style.display === "none") return prior[key] === true;
+    return !!inp.checked;
   }
   if (type === "electric_actuator") {
     cfg.hs_di_1 = on("hs_di_1");
     cfg.hs_di_2 = on("hs_di_2");
     cfg.do_extend = on("do_extend");
     cfg.do_retract = on("do_retract");
+    cfg.di_home = on("di_home");
+    cfg.do_pulse = on("do_pulse");
+    cfg.do_direction = on("do_direction");
     return cfg;
   }
   const picked = box.querySelector('input[data-field="control_bus"]:checked');
-  cfg.control_bus = picked ? picked.value : "";
+  cfg.control_bus = picked ? picked.value : (prior.control_bus || "");
   ["di_home", "di_limit_pos", "di_limit_neg", "di_alarm", "do_pulse", "do_direction", "do_alarm_reset"].forEach(function (key) {
     cfg[key] = on(key);
   });
-  if (cfg.control_bus !== "pulse") {
-    cfg.di_alarm = false;
-    cfg.do_pulse = false;
-    cfg.do_direction = false;
-    cfg.do_alarm_reset = false;
-  }
-  if (cfg.control_bus !== "bus" && cfg.control_bus !== "pulse") {
-    cfg.di_home = false;
-    cfg.di_limit_pos = false;
-    cfg.di_limit_neg = false;
-  }
   return cfg;
 }
 
 function collectIoConfig(card, prior, type) {
-  if (type !== "servo" && type !== "electric_actuator") return null;
   const box = card ? card.querySelector("[data-io]") : null;
   const touched = !!(box && box.getAttribute("data-io-touched") === "1");
+  if (type !== "servo" && type !== "electric_actuator") {
+    return ExecutorIo.normalizeIoConfig(prior && prior.io_config);
+  }
   if (!touched) return ExecutorIo.normalizeIoConfig(prior && prior.io_config);
-  if (!box) return ExecutorIo.normalizeIoConfig(prior && prior.io_config);
-  return ExecutorIo.normalizeIoConfig(readIoConfigFromBox(box, type));
+  if (!box || box.style.display === "none") return ExecutorIo.normalizeIoConfig(prior && prior.io_config);
+  return ExecutorIo.normalizeIoConfig(readIoConfigFromBox(box, type, prior && prior.io_config));
 }
 
 function attachIo(card, prior, item) {
@@ -3391,12 +3480,13 @@ function previewIoExecutor(card, prior) {
   const type = cardExecType(card, prior && prior.type);
   const exec = {
     type: type,
-    control_mode: (prior && prior.control_mode) || cardFieldValue(card, "control_mode") || ""
+    control_mode: (prior && prior.control_mode) || cardFieldValue(card, "control_mode") || "",
+    spec: collectSpec(card, prior) || (prior && prior.spec) || {}
   };
   const box = card.querySelector("[data-io]");
   const touched = !!(box && box.getAttribute("data-io-touched") === "1");
   if (touched && box) {
-    const cfg = ExecutorIo.normalizeIoConfig(readIoConfigFromBox(box, type));
+    const cfg = ExecutorIo.normalizeIoConfig(readIoConfigFromBox(box, type, prior && prior.io_config));
     if (cfg) {
       exec.io_config = cfg;
       if (type === "servo" && cfg.control_bus === "pulse") exec.control_mode = "脉冲控制";
@@ -3471,10 +3561,17 @@ function fillIoBox(box, card, item) {
     box.appendChild(ioCheck("do_alarm_reset", "清报警", "pulse", cfg.do_alarm_reset));
     applyIoVisibility(box, shown);
   } else {
-    box.appendChild(ioCheck("hs_di_1", "霍尔计数 1（高速输入）", "always", cfg.hs_di_1));
-    box.appendChild(ioCheck("hs_di_2", "霍尔计数 2（高速输入）", "always", cfg.hs_di_2));
-    box.appendChild(ioCheck("do_extend", "伸出", "always", cfg.do_extend));
-    box.appendChild(ioCheck("do_retract", "缩回", "always", cfg.do_retract));
+    const spec = (item && item.spec) || {};
+    const mode = spec.actuator_mode === "comm" || spec.actuator_mode === "pulse" || spec.actuator_mode === "discrete"
+      ? spec.actuator_mode : "legacy";
+    box.appendChild(ioCheck("hs_di_1", "霍尔计数 1（高速输入）", "discrete legacy", cfg.hs_di_1));
+    box.appendChild(ioCheck("hs_di_2", "霍尔计数 2（高速输入）", "discrete legacy", cfg.hs_di_2));
+    box.appendChild(ioCheck("do_extend", "伸出", "discrete legacy", cfg.do_extend));
+    box.appendChild(ioCheck("do_retract", "缩回", "discrete legacy", cfg.do_retract));
+    box.appendChild(ioCheck("do_pulse", "发脉冲（高速输出）", "pulse", cfg.do_pulse));
+    box.appendChild(ioCheck("do_direction", "方向", "pulse", cfg.do_direction));
+    box.appendChild(ioCheck("di_home", "原点", "pulse", cfg.di_home));
+    applyIoVisibility(box, mode);
   }
 
   const sum = document.createElement("p");
@@ -3691,46 +3788,359 @@ function onMotionField(evt) {
   }
 }
 
+function libraryList(kind) {
+  const key = kind === "exec" ? "executors" : "detections";
+  return Array.isArray(typeLibrary[key]) ? typeLibrary[key] : [];
+}
+
+function findLibraryType(kind, typeValue) {
+  const text = asStr(typeValue);
+  if (text.indexOf("custom:") !== 0) return null;
+  const id = text.slice("custom:".length);
+  const list = libraryList(kind);
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] && list[i].id === id) return list[i];
+  }
+  return null;
+}
+
+function executorTypeOptions(current) {
+  const opts = EXECUTOR_TYPE_OPTIONS.slice();
+  libraryList("exec").forEach(function (item) {
+    if (!item || !item.id) return;
+    opts.splice(opts.length - 1, 0, ["custom:" + item.id, item.name || item.id]);
+  });
+  if (current && LEGACY_EXECUTOR_LABELS[current]) {
+    opts.splice(1, 0, [current, LEGACY_EXECUTOR_LABELS[current] + "（旧类型）"]);
+  }
+  opts.push([NEW_TYPE_VALUE, "＋ 新建类型…"]);
+  return opts;
+}
+
+function detectionTypeOptions() {
+  const opts = DETECTION_TYPE_OPTIONS.slice();
+  libraryList("detect").forEach(function (item) {
+    if (!item || !item.id) return;
+    opts.splice(opts.length - 1, 0, ["custom:" + item.id, item.name || item.id]);
+  });
+  opts.push([NEW_TYPE_VALUE, "＋ 新建类型…"]);
+  return opts;
+}
+
+function specTextRow(labelText, key, value, placeholder) {
+  const wrap = textField(labelText, "spec_" + key, value || "", placeholder || "");
+  wrap.setAttribute("data-spec-row", key);
+  const inp = wrap.querySelector("input");
+  if (inp) inp.setAttribute("data-spec", key);
+  return wrap;
+}
+
+function specSelectRow(labelText, key, options, value) {
+  const wrap = selectField(labelText, "spec_" + key, options, value || "");
+  wrap.setAttribute("data-spec-row", key);
+  const sel = wrap.querySelector("select");
+  if (sel) sel.setAttribute("data-spec", key);
+  return wrap;
+}
+
+function specCheckRow(labelText, key, checked) {
+  const lab = document.createElement("label");
+  lab.className = "exec-io-choice";
+  lab.setAttribute("data-spec-row", key);
+  const inp = document.createElement("input");
+  inp.type = "checkbox";
+  inp.setAttribute("data-spec", key);
+  inp.checked = checked === true;
+  lab.appendChild(inp);
+  lab.appendChild(document.createTextNode(" " + labelText));
+  return lab;
+}
+
+function buildSpecFields(item) {
+  const box = document.createElement("div");
+  box.setAttribute("data-role", "spec-fields");
+  const spec = (item && item.spec) || {};
+  box.appendChild(specTextRow("控制器型号", "controller_model", spec.controller_model, "控制器或驱动器型号"));
+  box.appendChild(specSelectRow("控制方式", "actuator_mode", [
+    ["", "（未选择）"], ["comm", "通讯"], ["pulse", "脉冲"], ["discrete", "开关量"]
+  ], spec.actuator_mode));
+  box.appendChild(specTextRow("功率", "power", spec.power, "如 0.75kW"));
+  box.appendChild(specSelectRow("调速方式", "speed_mode", [
+    ["", "（未选择）"], ["multi", "多段速端子"], ["analog", "模拟量"], ["comm", "通讯"]
+  ], spec.speed_mode));
+  box.appendChild(specCheckRow("正反转", "reversible", spec.reversible));
+  box.appendChild(specCheckRow("故障信号", "fault_signal", spec.fault_signal));
+  box.appendChild(specSelectRow("转向", "direction_mode", [
+    ["", "（未选择）"], ["single", "单向"], ["reversible", "正反转"]
+  ], spec.direction_mode));
+  box.appendChild(specCheckRow("热继电器", "thermal_relay", spec.thermal_relay));
+  box.appendChild(specTextRow("电压", "voltage", spec.voltage, "如 220V"));
+  box.appendChild(specSelectRow("控温方式", "temp_control", [
+    ["", "（未选择）"], ["meter", "温控表"], ["plc", "PLC"]
+  ], spec.temp_control));
+  box.appendChild(specCheckRow("原点", "home", spec.home));
+  box.appendChild(specCheckRow("调速", "speed_adjust", spec.speed_adjust));
+  box.appendChild(specCheckRow("真空检测", "vacuum_detect", spec.vacuum_detect));
+  box.appendChild(specCheckRow("破真空阀", "vacuum_break", spec.vacuum_break));
+  return box;
+}
+
+function cylinderComponentOf(all, node) {
+  const list = Array.isArray(all) ? all : [];
+  const byId = {};
+  list.forEach(function (item) {
+    if (item && item.node_id !== undefined && item.node_id !== null) byId[item.node_id] = item.node_id;
+  });
+  if (!node || byId[node.node_id] === undefined) return node ? [node] : [];
+  function find(id) {
+    while (byId[id] !== id) { byId[id] = byId[byId[id]]; id = byId[id]; }
+    return id;
+  }
+  list.forEach(function (item) {
+    if (!item || !item.flow) return;
+    const rel = item.flow.related_action_id;
+    if (rel === null || rel === undefined || rel === "" || byId[rel] === undefined || rel === item.node_id) return;
+    byId[find(item.node_id)] = find(rel);
+  });
+  const root = find(node.node_id);
+  return list.filter(function (item) { return item && byId[item.node_id] !== undefined && find(item.node_id) === root; });
+}
+
+function detectionIsCylinderEnd(item, end) {
+  if (!item || (end !== "extend" && end !== "retract")) return false;
+  if (item.cylinder_end === end) return true;
+  const alias = asStr(item.signal_alias).trim();
+  return item.type === "磁性开关" && !!alias && alias.endsWith(CYLINDER_END_SUFFIX[end]);
+}
+
+function cylinderEndPresent(node, end) {
+  const group = cylinderComponentOf(nodes, node);
+  for (let i = 0; i < group.length; i++) {
+    const dets = group[i].detections || [];
+    for (let j = 0; j < dets.length; j++) {
+      if (detectionIsCylinderEnd(dets[j], end)) return true;
+    }
+  }
+  return false;
+}
+
+function toggleCylinderEnd(node, end, checked) {
+  const touched = [];
+  if (!node || (end !== "extend" && end !== "retract")) return touched;
+  if (checked) {
+    if (cylinderEndPresent(node, end)) return touched;
+    const list = node.executors || [];
+    let cylinder = null;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] && list[i].type === "cylinder") { cylinder = list[i]; break; }
+    }
+    const base = asStr(node.name).trim() || asStr(cylinder && cylinder.model).trim() || "气缸";
+    if (!Array.isArray(node.detections)) node.detections = [];
+    node.detections.push(normalizeDetectionItem({
+      type: "磁性开关",
+      signal_alias: base + CYLINDER_END_SUFFIX[end],
+      signal_type: "DI常开",
+      cylinder_end: end
+    }));
+    touched.push(node.node_id);
+    return touched;
+  }
+  cylinderComponentOf(nodes, node).forEach(function (member) {
+    if (!Array.isArray(member.detections)) return;
+    const before = member.detections.length;
+    member.detections = member.detections.filter(function (item) {
+      return !(item && item.cylinder_end === end);
+    });
+    if (member.detections.length !== before) touched.push(member.node_id);
+  });
+  return touched;
+}
+
+function buildCylinderEnds(node, item) {
+  const box = document.createElement("div");
+  box.className = "exec-io-box";
+  box.setAttribute("data-role", "cylinder-ends");
+  const hint = document.createElement("p");
+  hint.className = "exec-io-hint";
+  hint.textContent = "勾上就给这一台气缸加一条磁性开关，名字可以改。关联的步骤共用这一条，不会再加一条，输入点也不重复算。";
+  box.appendChild(hint);
+  [["extend", "伸出检测"], ["retract", "缩回检测"]].forEach(function (pair) {
+    const lab = document.createElement("label");
+    lab.className = "exec-io-choice";
+    const inp = document.createElement("input");
+    inp.type = "checkbox";
+    inp.setAttribute("data-field", "cylinder_" + pair[0]);
+    inp.checked = cylinderEndPresent(node, pair[0]);
+    lab.appendChild(inp);
+    lab.appendChild(document.createTextNode(" " + pair[1]));
+    box.appendChild(lab);
+  });
+  return box;
+}
+
+function buildCustomValueFields(kind, item) {
+  const box = document.createElement("div");
+  box.setAttribute("data-role", "custom-fields");
+  const lib = findLibraryType(kind, item && item.type);
+  const values = (item && item.fields) || {};
+  if (lib && Array.isArray(lib.fields)) {
+    lib.fields.forEach(function (field) {
+      const value = values[field.key];
+      let row;
+      if (field.kind === "select") {
+        const opts = [["", "（未选择）"]].concat((field.options || []).map(function (opt) { return [opt, opt]; }));
+        row = selectField(field.label, "field_" + field.key, opts, value || "");
+      } else {
+        row = textField(field.label, "field_" + field.key, value === undefined || value === null ? "" : value, "");
+        if (field.kind === "number") {
+          const inp = row.querySelector("input");
+          if (inp) inp.type = "number";
+        }
+      }
+      row.setAttribute("data-custom-field", field.key);
+      box.appendChild(row);
+    });
+  }
+  box.style.display = "none";
+  return box;
+}
+
+function newTypeFieldRow() {
+  const row = document.createElement("div");
+  row.className = "exec-param-row";
+  row.setAttribute("data-new-field", "1");
+  const name = document.createElement("input");
+  name.type = "text";
+  name.placeholder = "字段名";
+  name.setAttribute("data-new-label", "1");
+  const kind = document.createElement("select");
+  kind.setAttribute("data-new-kind", "1");
+  fillSelect(kind, [["text", "文本"], ["number", "数字"], ["select", "选项"]], "text");
+  const options = document.createElement("input");
+  options.type = "text";
+  options.placeholder = "选项用逗号分开";
+  options.setAttribute("data-new-options", "1");
+  options.style.display = "none";
+  row.appendChild(name);
+  row.appendChild(kind);
+  row.appendChild(options);
+  return row;
+}
+
+function buildNewTypeForm(kind) {
+  const box = document.createElement("div");
+  box.setAttribute("data-role", "new-type");
+  box.className = "exec-io-box";
+  box.style.display = "none";
+  const title = document.createElement("div");
+  title.className = "exec-io-title";
+  title.textContent = "新建类型";
+  box.appendChild(title);
+  box.appendChild(textField("类型名称", "new_type_name", "", kind === "exec" ? "如 摆动缸" : "如 色标传感器"));
+  if (kind === "exec") {
+    box.appendChild(textField("输入点数 DI", "new_type_di", "0", "0"));
+    box.appendChild(textField("输出点数 DO", "new_type_do", "1", "1"));
+    const di = box.querySelector('[data-field="new_type_di"]');
+    const dout = box.querySelector('[data-field="new_type_do"]');
+    if (di) di.type = "number";
+    if (dout) dout.type = "number";
+  }
+  const fields = document.createElement("div");
+  fields.setAttribute("data-new-fields", "1");
+  fields.appendChild(newTypeFieldRow());
+  box.appendChild(fields);
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "btn-add-param";
+  add.setAttribute("data-add-type-field", kind);
+  add.textContent = "+ 添加字段";
+  box.appendChild(add);
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "btn-add-item";
+  save.setAttribute("data-save-type", kind);
+  save.textContent = "保存到类型库";
+  box.appendChild(save);
+  return box;
+}
+
+function legacyTypeNote() {
+  const p = document.createElement("p");
+  p.className = "exec-io-hint";
+  p.setAttribute("data-role", "legacy");
+  p.textContent = "这是旧类型，新的步骤里不再提供。不改的话，型号和点数都保持原样。";
+  p.style.display = "none";
+  return p;
+}
+
+function showRow(node, on) {
+  if (node) node.style.display = on ? "" : "none";
+}
+
+function applyExecCardRules(card) {
+  if (!card) return;
+  const sel = card.querySelector('[data-field="type"]');
+  const selected = sel ? sel.value : "";
+  const isNew = selected === NEW_TYPE_VALUE;
+  const isFree = selected === CUSTOM_TYPE_VALUE;
+  const type = (isNew || isFree) ? "" : selected;
+  const rule = EXEC_CARD_RULES[type] || null;
+  const custom = findLibraryType("exec", type);
+  const model = card.querySelector('[data-role="model"]');
+  const showModel = !isNew && !custom && ((rule && rule.model) || (!rule && !!type));
+  showRow(model, showModel);
+  if (model && rule && rule.model) {
+    const label = model.querySelector("label");
+    if (label) label.textContent = rule.model;
+  }
+  showRow(card.querySelector('[data-role="control"]'), !isNew && !!(rule && rule.control));
+  showRow(card.querySelector('[data-role="legacy"]'), !!(rule && rule.legacy));
+  showRow(card.querySelector('[data-role="cylinder-ends"]'), !isNew && !!(rule && rule.ends));
+  const hint = card.querySelector('[data-role="type-hint"]');
+  showRow(hint, !isNew && !!(rule && rule.hint));
+  if (hint) hint.textContent = rule && rule.hint ? rule.hint : "";
+  const specKeys = (rule && rule.spec) || [];
+  card.querySelectorAll("[data-spec-row]").forEach(function (row) {
+    showRow(row, !isNew && !custom && specKeys.indexOf(row.getAttribute("data-spec-row")) >= 0);
+  });
+  showRow(card.querySelector("[data-io]"), !isNew && !custom && !!(rule && rule.io));
+  const showParams = isFree || (!isNew && !custom && !rule && !!type);
+  showRow(card.querySelector("[data-params-label]"), showParams);
+  showRow(card.querySelector("[data-params]"), showParams);
+  showRow(card.querySelector('[data-role="custom-fields"]'), !!custom && !isNew);
+  showRow(card.querySelector('[data-role="new-type"]'), isNew);
+  const customInp = card.querySelector('[data-field="type_custom"]');
+  const customWrap = customInp ? (customInp.closest(".dev-field") || customInp.parentElement) : null;
+  showRow(customWrap, isFree);
+}
+
 function buildExecCard(item, index) {
   const card = document.createElement("div");
   card.className = "dev-card";
   card.setAttribute("data-kind", "exec");
   card.setAttribute("data-index", String(index));
   card.appendChild(cardHead("动作", index, "exec"));
-  card.appendChild(deviceRefField(item.device_id));
-
-  const dev = deviceById(item.device_id);
-  if (dev) {
-    card.appendChild(summaryLine("来自器件库：" + deviceSummaryText(dev)));
-    const box = document.createElement("div");
-    box.className = "exec-io-box";
-    box.setAttribute("data-io", "1");
-    card.appendChild(box);
-    fillIoBox(box, card, item);
-    return card;
-  }
-  if (item.device_id) {
-    card.appendChild(summaryLine("⚠ 引用的器件（" + item.device_id + "）已不在器件库，当前保留最后同步的参数"));
-    const box = document.createElement("div");
-    box.className = "exec-io-box";
-    box.setAttribute("data-io", "1");
-    card.appendChild(box);
-    fillIoBox(box, card, item);
-    return card;
-  }
-
-  card.appendChild(typeField("exec", EXECUTOR_TYPE_OPTIONS, item.type, STORE_KEY_EXEC_TYPES));
-  // 「自定义」框是否展开，以**下拉的最终值**为准，而不是 isKnownType(内置表)。
-  // 已登记为常驻候选的名称会由 typeField 直接选中，此时不该再展开自由文本框
-  // （否则登记完一次、下次选中它还显示成「其他（自定义）」）。
+  const n = findNode(selectedNodeId);
+  card.appendChild(typeField("exec", executorTypeOptions(item.type), item.type, STORE_KEY_EXEC_TYPES));
   card.appendChild(customTypeField("exec", item.type, typeSelIsCustom(card)));
-  card.appendChild(textField("型号", "model", item.model, "如 SMC CXSP20-xx"));
-  card.appendChild(selectField("控制模式", "control_mode", CONTROL_MODE_OPTIONS, item.control_mode));
+  card.appendChild(legacyTypeNote());
+  card.appendChild(textField("型号", "model", item.model, "如 SMC CXSP20-xx", "model"));
+  card.appendChild(selectField("控制模式", "control_mode", [
+    ["", "（未选择）"], ["单电控", "单电控"], ["双电控", "双电控"]
+  ], item.control_mode, "control"));
+  card.appendChild(buildSpecFields(item));
+  card.appendChild(buildCylinderEnds(n, item));
+  const hint = document.createElement("p");
+  hint.className = "exec-io-hint";
+  hint.setAttribute("data-role", "type-hint");
+  card.appendChild(hint);
 
   const ioBox = document.createElement("div");
   ioBox.className = "exec-io-box";
   ioBox.setAttribute("data-io", "1");
   card.appendChild(ioBox);
+  card.appendChild(buildCustomValueFields("exec", item));
+  card.appendChild(buildNewTypeForm("exec"));
 
   const paramsLabel = document.createElement("label");
   paramsLabel.textContent = "参数";
@@ -3742,7 +4152,7 @@ function buildExecCard(item, index) {
   card.appendChild(paramsBox);
   buildParamsUI(paramsBox, paramsLabel, item.parameters, currentExecTypeOfCard(card, item.type));
   fillIoBox(ioBox, card, item);
-  syncExecModeRow(card);
+  applyExecCardRules(card);
   return card;
 }
 
@@ -3760,26 +4170,16 @@ function buildDetectCard(item, index) {
   card.setAttribute("data-kind", "detect");
   card.setAttribute("data-index", String(index));
   card.appendChild(cardHead("反馈", index, "detect"));
-  card.appendChild(deviceRefField(item.device_id));
-
-  const dev = deviceById(item.device_id);
-  if (dev) {
-    card.appendChild(summaryLine("来自器件库：" + deviceSummaryText(dev)));
-    return card;
-  }
-  if (item.device_id) {
-    card.appendChild(summaryLine("⚠ 引用的器件（" + item.device_id + "）已不在器件库，当前保留最后同步的参数"));
-    return card;
-  }
-
-  card.appendChild(typeField("detect", DETECTION_TYPE_OPTIONS, item.type, STORE_KEY_DETECT_TYPES));
+  card.appendChild(typeField("detect", detectionTypeOptions(), item.type, STORE_KEY_DETECT_TYPES));
   card.appendChild(customTypeField("detect", item.type, typeSelIsCustom(card)));
-  card.appendChild(textField("型号", "part_model", item.part_model, "如 SZY5-S1-A"));
+  card.appendChild(textField("型号", "part_model", item.part_model, "如 SZY5-S1-A", "model"));
   card.appendChild(textField("信号别名", "signal_alias", item.signal_alias, "如 DS-B-下降", "alias"));
-  card.appendChild(selectField("信号类型", "signal_type", DETECTION_SIGNAL_TYPE_OPTIONS, item.signal_type));
+  card.appendChild(selectField("信号类型", "signal_type", DETECTION_SIGNAL_TYPE_OPTIONS, item.signal_type, "signal"));
   DETECTION_DETAIL_FIELDS.forEach(function (key) {
     card.appendChild(detectionDetailField(key, item));
   });
+  card.appendChild(buildCustomValueFields("detect", item));
+  card.appendChild(buildNewTypeForm("detect"));
   applyDetectionDetails(card, currentDetectTypeOfCard(card, item.type));
   return card;
 }
@@ -3795,13 +4195,22 @@ function detectionDetailField(key, item) {
 
 function applyDetectionDetails(card, type) {
   if (!card) return;
+  const sel = card.querySelector('[data-field="type"]');
+  const selected = sel ? sel.value : "";
+  const isNew = selected === NEW_TYPE_VALUE;
+  const custom = findLibraryType("detect", type);
   const show = {};
-  detectionDetailKeys(type).forEach(function (key) { show[key] = true; });
+  if (!isNew && !custom) detectionDetailKeys(type).forEach(function (key) { show[key] = true; });
   const rows = card.querySelectorAll("[data-detail]");
   for (let i = 0; i < rows.length; i++) {
     const key = rows[i].getAttribute("data-detail");
     rows[i].style.display = show[key] ? "" : "none";
   }
+  ["model", "alias", "signal"].forEach(function (role) {
+    showRow(card.querySelector('[data-role="' + role + '"]'), !isNew);
+  });
+  showRow(card.querySelector('[data-role="custom-fields"]'), !!custom && !isNew);
+  showRow(card.querySelector('[data-role="new-type"]'), isNew);
 }
 
 function detailBagFromCard(card, prior) {
@@ -3819,6 +4228,7 @@ function detailBagFromCard(card, prior) {
 
 let cardPanelNodeId = null;    // 当前卡片列表对应哪个节点
 let cardPanelToken = -1;       // 对应的器件库版本号
+let cardPanelTypeToken = -1;   // 自定义类型库版本号
 // 列表整体重建期间，被拆掉的旧输入框会抛一次 change（失焦触发），
 // 它读到的是「拆除前」的 DOM —— 若被委托监听接住就会把旧值回写进模型，
 // 表现为「界面上删掉了，但存进去的还在」。用闸门把重建期间的噪声事件挡掉。
@@ -3863,6 +4273,7 @@ function cardFieldValue(card, field) {
 function currentExecTypeOfCard(card, fallback) {
   const sel = card ? card.querySelector('[data-field="type"]') : null;
   if (!sel) return fallback || "";
+  if (sel.value === NEW_TYPE_VALUE) return fallback || "";
   if (sel.value === CUSTOM_TYPE_VALUE) return cardFieldValue(card, "type_custom").trim();
   return asStr(sel.value);
 }
@@ -3870,6 +4281,7 @@ function currentExecTypeOfCard(card, fallback) {
 function currentDetectTypeOfCard(card, fallback) {
   const sel = card ? card.querySelector('[data-field="type"]') : null;
   if (!sel) return fallback || "";
+  if (sel.value === NEW_TYPE_VALUE) return fallback || "";
   if (sel.value === CUSTOM_TYPE_VALUE) return cardFieldValue(card, "type_custom").trim();
   return asStr(sel.value);
 }
@@ -3884,6 +4296,48 @@ function carryMotion(item, prior) {
 
 // DOM → executors[]。prev 用于「引用已失效」时保留原镜像值。
 // 列表还没画出来时这里会得到 []。调用方必须先确认卡片正对着当前节点，禁止用这个空数组覆盖。
+function collectSpec(card, prior) {
+  const spec = Object.assign({}, (prior && prior.spec) || {});
+  if (!card) return cleanSpec(spec);
+  card.querySelectorAll("[data-spec]").forEach(function (inp) {
+    const row = inp.closest("[data-spec-row]");
+    if (row && row.style.display === "none") return;
+    const key = inp.getAttribute("data-spec");
+    if (!key) return;
+    if (inp.type === "checkbox") spec[key] = inp.checked === true;
+    else {
+      const text = asStr(inp.value).trim();
+      if (text) spec[key] = text;
+      else delete spec[key];
+    }
+  });
+  return cleanSpec(spec);
+}
+
+function collectFields(card, prior) {
+  const fields = Object.assign({}, (prior && prior.fields) || {});
+  if (!card) return cleanFieldBag(fields);
+  const box = card.querySelector('[data-role="custom-fields"]');
+  if (!box || box.style.display === "none") return cleanFieldBag(fields);
+  box.querySelectorAll("[data-custom-field]").forEach(function (row) {
+    const key = row.getAttribute("data-custom-field");
+    const inp = row.querySelector("[data-field]");
+    if (!key || !inp) return;
+    if (inp.type === "number") {
+      if (inp.value === "") delete fields[key];
+      else {
+        const num = Number(inp.value);
+        fields[key] = isFinite(num) ? num : inp.value;
+      }
+    } else {
+      const text = asStr(inp.value).trim();
+      if (text) fields[key] = text;
+      else delete fields[key];
+    }
+  });
+  return cleanFieldBag(fields);
+}
+
 function collectExecutors(prev) {
   const listEl = cardListEl("exec");
   if (!listEl) return [];
@@ -3892,30 +4346,20 @@ function collectExecutors(prev) {
   const out = [];
   for (let i = 0; i < cards.length; i++) {
     const card = cards[i];
-    const ref = cardFieldValue(card, "device_id");
-    const dev = ref ? deviceById(ref) : null;
-    if (dev) {
-      // 引用器件库 → 型号等按器件库重新解析。勾选是流程侧的点，留在本节点上。
-      out.push(carryMotion(attachIo(card, prior[i], {
-        device_id: ref,
-        type: dev.type,
-        model: dev.model,
-        parameters: clonePlain(dev.parameters),
-        control_mode: dev.control_mode
-      }), prior[i]));
-    } else if (ref) {
-      const base = normalizeExecutorItem(prior[i] || {});
-      base.device_id = ref;
-      out.push(carryMotion(attachIo(card, prior[i], base), prior[i]));
-    } else {
-      out.push(carryMotion(attachIo(card, prior[i], {
-        device_id: "",
-        type: currentExecTypeOfCard(card, prior[i] ? prior[i].type : ""),
-        model: cardFieldValue(card, "model").trim(),
-        parameters: collectParams(card.querySelector('[data-params="1"]')),
-        control_mode: cardFieldValue(card, "control_mode")
-      }), prior[i]));
-    }
+    const priorItem = prior[i] || {};
+    // 引用器件的下拉已经拿掉。旧文件里的 device_id 和镜像字段留着，不在这里清掉。
+    const spec = collectSpec(card, priorItem);
+    const fields = collectFields(card, priorItem);
+    const item = {
+      device_id: asStr(priorItem.device_id).trim(),
+      type: currentExecTypeOfCard(card, priorItem.type),
+      model: cardFieldValue(card, "model").trim(),
+      parameters: collectParams(card.querySelector('[data-params="1"]'), priorItem.parameters),
+      control_mode: cardFieldValue(card, "control_mode")
+    };
+    if (spec) item.spec = spec;
+    if (fields) item.fields = fields;
+    out.push(carryMotion(attachIo(card, priorItem, item), priorItem));
   }
   return out;
 }
@@ -3929,32 +4373,19 @@ function collectDetections(prev) {
   const out = [];
   for (let i = 0; i < cards.length; i++) {
     const card = cards[i];
-    const ref = cardFieldValue(card, "device_id");
-    const dev = ref ? deviceById(ref) : null;
     const priorItem = prior[i] || {};
     const details = detailBagFromCard(card, priorItem);
-    if (dev) {
-      out.push(normalizeDetectionItem(Object.assign({}, details, {
-        device_id: ref,
-        type: dev.type,
-        part_model: dev.model,
-        signal_alias: dev.signal_alias,
-        signal_type: dev.signal_type,
-        legacy_executor: priorItem.legacy_executor
-      })));
-    } else if (ref) {
-      const base = normalizeDetectionItem(Object.assign({}, priorItem, details, { device_id: ref }));
-      out.push(base);
-    } else {
-      out.push(normalizeDetectionItem(Object.assign({}, details, {
-        device_id: "",
-        type: currentDetectTypeOfCard(card, priorItem.type),
-        part_model: cardFieldValue(card, "part_model").trim(),
-        signal_alias: cardFieldValue(card, "signal_alias").trim(),
-        signal_type: cardFieldValue(card, "signal_type"),
-        legacy_executor: priorItem.legacy_executor
-      })));
-    }
+    const fields = collectFields(card, priorItem);
+    out.push(normalizeDetectionItem(Object.assign({}, details, {
+      device_id: asStr(priorItem.device_id).trim(),
+      type: currentDetectTypeOfCard(card, priorItem.type),
+      part_model: cardFieldValue(card, "part_model").trim(),
+      signal_alias: cardFieldValue(card, "signal_alias").trim(),
+      signal_type: cardFieldValue(card, "signal_type"),
+      cylinder_end: priorItem.cylinder_end,
+      fields: fields || undefined,
+      legacy_executor: priorItem.legacy_executor
+    })));
   }
   return out;
 }
@@ -3999,41 +4430,27 @@ function onCardTypeChanged(kind, card) {
 
   if (kind === "exec") {
     const idx = Number(card.getAttribute("data-index"));
-    const prev = (n.executors || [])[idx];
-    const nextType = currentExecTypeOfCard(card, prev ? prev.type : "");
-    if (prev && prev.type !== nextType) {
-      delete prev.io_config;
-      const oldBox = card.querySelector("[data-io]");
-      if (oldBox) oldBox.setAttribute("data-io-touched", "0");
-    }
     n.executors = collectExecutors(n.executors || []);
     const item = n.executors[idx];
     if (item) {
-      // 换类型 → 参数跟着类型走（已知类型保留本类型字段，自定义/未知类型从零开始）
-      item.parameters = paramsForType(item.parameters, item.type);
-      buildParamsUI(
-        card.querySelector('[data-params="1"]'),
-        card.querySelector('[data-params-label="1"]'),
-        item.parameters,
-        item.type
-      );
+      const oldFields = card.querySelector('[data-role="custom-fields"]');
+      const nextFields = buildCustomValueFields("exec", item);
+      if (oldFields && oldFields.parentNode) oldFields.parentNode.replaceChild(nextFields, oldFields);
       const box = card.querySelector("[data-io]");
-      if (!box) {
-        const created = document.createElement("div");
-        created.className = "exec-io-box";
-        created.setAttribute("data-io", "1");
-        const paramsLabel = card.querySelector('[data-params-label="1"]');
-        if (paramsLabel) card.insertBefore(created, paramsLabel);
-        else card.appendChild(created);
-        fillIoBox(created, card, item);
-      } else {
-        fillIoBox(box, card, item);
-      }
-      syncExecModeRow(card);
+      if (box) fillIoBox(box, card, item);
+      applyExecCardRules(card);
     }
   } else {
+    const idx = Number(card.getAttribute("data-index"));
     applyDetectionDetails(card, currentDetectTypeOfCard(card, ""));
     n.detections = collectDetections(n.detections || []);
+    const item = n.detections[idx];
+    if (item) {
+      const oldFields = card.querySelector('[data-role="custom-fields"]');
+      const nextFields = buildCustomValueFields("detect", item);
+      if (oldFields && oldFields.parentNode) oldFields.parentNode.replaceChild(nextFields, oldFields);
+    }
+    applyDetectionDetails(card, currentDetectTypeOfCard(card, item ? item.type : ""));
   }
   if (kind === "exec") refreshMotionSection();
   debouncedSync(n.node_id);
@@ -4165,6 +4582,8 @@ function registerCustomType(kind, card) {
 
 let devices = [];              // 器件库内存副本
 let deviceToken = 0;           // 版本号：变了就让属性面板里的卡片重建
+let typeLibrary = { executors: [], detections: [] };
+let typeLibraryToken = 0;
 const deviceSaveTimers = {};
 let devicePanelOpen = false;
 // 与列表重建同一类问题：renderDevicePanel() 会 innerHTML="" 清空列表，
@@ -4195,6 +4614,89 @@ function deviceById(id) {
     if (devices[i].device_id === id) return devices[i];
   }
   return null;
+}
+
+async function loadTypeLibrary(opts) {
+  if (typeof fetch !== "function") return;
+  try {
+    const res = await fetch("/api/type-library", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    typeLibrary = {
+      executors: Array.isArray(data.executors) ? data.executors : [],
+      detections: Array.isArray(data.detections) ? data.detections : []
+    };
+    typeLibraryToken += 1;
+    if ((!opts || opts.refresh !== false) && selectedNodeId !== null && selectedNodeId !== undefined) {
+      cardPanelTypeToken = -1;
+      refreshSignalSections();
+    }
+  } catch (err) {
+    /* 类型库读不到时按空库，不打断编辑 */
+  }
+}
+
+async function saveNewLibraryType(kind, card) {
+  if (!card || typeof fetch !== "function") return;
+  const name = cardFieldValue(card, "new_type_name").trim();
+  if (!name) {
+    setStatus("请先填类型名称");
+    return;
+  }
+  const fields = [];
+  card.querySelectorAll("[data-new-field]").forEach(function (row) {
+    const labelEl = row.querySelector("[data-new-label]");
+    const kindEl = row.querySelector("[data-new-kind]");
+    const optEl = row.querySelector("[data-new-options]");
+    const label = labelEl ? asStr(labelEl.value).trim() : "";
+    if (!label) return;
+    const fieldKind = kindEl ? kindEl.value : "text";
+    const field = { label: label, kind: fieldKind };
+    if (fieldKind === "select") {
+      field.options = asStr(optEl ? optEl.value : "").split(/[,，]/).map(function (part) { return part.trim(); }).filter(Boolean);
+    }
+    fields.push(field);
+  });
+  const body = { name: name, fields: fields };
+  if (kind === "exec") {
+    const di = Number(cardFieldValue(card, "new_type_di"));
+    const dout = Number(cardFieldValue(card, "new_type_do"));
+    body.di = isFinite(di) && di >= 0 ? Math.round(di) : 0;
+    body.do = isFinite(dout) && dout >= 0 ? Math.round(dout) : 1;
+  }
+  try {
+    const res = await fetch("/api/type-library/" + (kind === "exec" ? "executors" : "detections"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) {
+      setStatus("类型没有保存。选项字段要至少写一个选项。");
+      return;
+    }
+    const saved = await res.json();
+    await loadTypeLibrary({ refresh: false });
+    const n = findNode(selectedNodeId);
+    if (!n) return;
+    const idx = Number(card.getAttribute("data-index"));
+    const list = kind === "exec" ? n.executors : n.detections;
+    if (list && list[idx]) {
+      list[idx].type = "custom:" + saved.id;
+      if (kind === "exec") {
+        const spec = Object.assign({}, list[idx].spec || {});
+        spec.custom_di = saved.di;
+        spec.custom_do = saved.do;
+        spec.type_name = saved.name;
+        list[idx].spec = spec;
+      }
+    }
+    cardPanelNodeId = null;
+    refreshSignalSections();
+    debouncedSync(n.node_id);
+    setStatus("已新增类型「" + saved.name + "」");
+  } catch (err) {
+    setStatus("类型没有保存：" + err.message);
+  }
 }
 
 async function loadDevices() {
@@ -4587,6 +5089,36 @@ function bindSignalFields() {
 
       if (field === "type") { onCardTypeChanged(kind, target.closest(".dev-card")); return; }
       const card = target.closest ? target.closest(".dev-card") : null;
+      if (card && (field === "cylinder_extend" || field === "cylinder_retract")) {
+        const n = findNode(selectedNodeId);
+        if (!n || !cardsAreLive("exec")) return;
+        n.executors = collectExecutors(n.executors || []);
+        const end = field === "cylinder_extend" ? "extend" : "retract";
+        const touched = toggleCylinderEnd(n, end, !!target.checked);
+        if (sectionVisible("detect", n)) renderDeviceCards("detect");
+        if (!target.checked && cylinderEndPresent(n, end)) {
+          target.checked = true;
+          setStatus("这一步已经有手填的" + (end === "extend" ? "伸出" : "缩回") + "到位检测，没有再删。要去掉请删除那条反馈。");
+        }
+        debouncedSync(n.node_id);
+        touched.forEach(function (id) { if (id !== n.node_id) debouncedSync(id); });
+        return;
+      }
+      if (card && target && target.getAttribute && target.getAttribute("data-spec") === "actuator_mode") {
+        const box = card.querySelector("[data-io]");
+        if (box) {
+          box.setAttribute("data-io-touched", "1");
+          const mode = target.value || "legacy";
+          applyIoVisibility(box, mode === "" ? "legacy" : mode);
+          refreshIoSum(card);
+        }
+      }
+      if (target && target.getAttribute && target.getAttribute("data-new-kind")) {
+        const row = target.closest("[data-new-field]");
+        const opt = row ? row.querySelector("[data-new-options]") : null;
+        if (opt) opt.style.display = target.value === "select" ? "" : "none";
+        return;
+      }
       if (card && (field === "control_bus" || (field && field.indexOf("io_") === 0))) {
         const box = card.querySelector("[data-io]");
         if (box) box.setAttribute("data-io-touched", "1");
@@ -4596,20 +5128,26 @@ function bindSignalFields() {
         }
         refreshIoSum(card);
       }
-      if (field === "device_id") {
-        const n = findNode(selectedNodeId);
-        if (!n) return;
-        syncItemsFromCards(kind, false);
-        renderDeviceCards(kind);       // 引用状态变了 → 卡片体在「内联表单 / 只读摘要」之间切换
-        debouncedSync(n.node_id);
-        return;
-      }
       syncItemsFromCards(kind);
     }
 
     listEl.addEventListener("input", handler);
     listEl.addEventListener("change", handler);
     listEl.addEventListener("click", function (evt) {
+      const addField = evt.target.closest ? evt.target.closest("[data-add-type-field]") : null;
+      if (addField) {
+        evt.preventDefault();
+        const form = addField.closest('[data-role="new-type"]');
+        const host = form ? form.querySelector("[data-new-fields]") : null;
+        if (host) host.appendChild(newTypeFieldRow());
+        return;
+      }
+      const saveType = evt.target.closest ? evt.target.closest("[data-save-type]") : null;
+      if (saveType) {
+        evt.preventDefault();
+        saveNewLibraryType(saveType.getAttribute("data-save-type"), saveType.closest(".dev-card"));
+        return;
+      }
       const reg = evt.target.closest ? evt.target.closest(".btn-register-type") : null;
       if (reg) {
         evt.preventDefault();
@@ -5079,6 +5617,7 @@ function init() {
   bindRelatedAction();  // T014 重构：关联动作下拉（双向气缸入口 + 自动填充）
   bindDeviceLibrary();  // 器件库面板（phase3-update2-003）
   refreshTypeSelects(); // 补上已登记的自定义类型（phase3-update2-001）
+  loadTypeLibrary();
   bindProjectInfo();    // 设备基础信息区（phase3-update）
   loadProjectInfo();
   loadNodes();

@@ -25,6 +25,8 @@ import config
 from core.schema import (
     NODE_TYPES,
     Node,
+    clean_executor_spec,
+    clean_field_bag,
     normalize_detection,
     normalize_io_config,
     normalize_motion,
@@ -186,6 +188,13 @@ def _clean_executor(raw: Any) -> dict[str, Any]:
     motion = normalize_motion(r.get("motion")) if "motion" in r else None
     if motion is not None:
         out["motion"] = motion
+    # 按类型的可选字段、自定义字段值。没填就不写，避免把旧执行器洗出空对象。
+    spec = clean_executor_spec(r.get("spec")) if "spec" in r else None
+    if spec is not None:
+        out["spec"] = spec
+    fields = clean_field_bag(r.get("fields")) if "fields" in r else None
+    if fields is not None:
+        out["fields"] = fields
     return out
 
 
