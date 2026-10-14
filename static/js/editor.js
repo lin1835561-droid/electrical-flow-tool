@@ -28,7 +28,7 @@ const SNAP = 20;           // 吸附网格步长
 const TYPE_NAMES = { step: "步骤", merge: "汇合", branch: "分支", end: "结束", decision: "判断" };
 const ACTION_NAMES = { on_success: "成功", on_fail: "失败", parallel: "同时" };
 // 导出文件的版本号。不要抄工程文件里的旧号（曾经一直停在 1.6）。
-const SCHEMA_VERSION = "1.12";
+const SCHEMA_VERSION = "1.13";
 
 // ====== 工具函数 ======
 function findNode(id) {
@@ -1140,8 +1140,8 @@ function ensureFlow(n) {
     // 同样必须列入「重建键集」，否则面板一刷新就把用户填的标识抹掉。
     alarm_tag: typeof f.alarm_tag === "string" ? f.alarm_tag : "",
     // v1.9：动作方向。必须列在重建键集里，否则面板一刷新就丢。
-    // 藏起来也不许改成空 —— 只接受 same / reverse，别的（含没填）归 null。
-    action_direction: (f.action_direction === "same" || f.action_direction === "reverse")
+    // 藏起来也不许改成空 —— 只接受 same / reverse / stop，别的（含没填）归 null。
+    action_direction: (f.action_direction === "same" || f.action_direction === "reverse" || f.action_direction === "stop")
       ? f.action_direction : null,
     // 伺服 / 电动推杆「是否同一位置」。只认布尔。藏起来不清成 false。
     same_position: f.same_position === true ? true : (f.same_position === false ? false : null),
@@ -1413,9 +1413,11 @@ function refreshRelatedActionHint(n) {
     + (ref ? "" : " 原来那一步已经不在了，请重新选，或改回「无」。");
 }
 
-function directionHintText(direction) {
+function directionHintText(direction, offerStop) {
   if (direction === "same") return "再做一次。气缸、阀这类会直接用前面那一步的检测，输入点不重复算。";
   if (direction === "reverse") return "往回走。检测要自己填，输入点单独算。";
+  if (direction === "stop") return "停下这台。不另占输入输出点，也不用再填位置、速度或检测。走速度的伺服会一直转到这一步才停。";
+  if (offerStop) return "已关联的步骤必须选：再做一次、往回走，或者停止。";
   return "已关联的步骤必须选：再做一次，还是往回走。";
 }
 
@@ -1431,9 +1433,11 @@ function refreshDirectionFields(n) {
   const dirEl = document.getElementById("action-direction");
   const posEl = document.getElementById("same-position");
   const hint = document.getElementById("action-direction-hint");
-  if (dirEl && flow) flowSelectValue(dirEl, flow.action_direction || "");
+  const direction = flow ? flow.action_direction : "";
+  const offerStop = refreshDirectionOptions(n, direction);
+  if (dirEl && flow) flowSelectValue(dirEl, direction || "");
   if (posEl && flow) posEl.value = samePositionValue(flow.same_position);
-  if (hint) hint.textContent = directionHintText(flow ? flow.action_direction : "");
+  if (hint) hint.textContent = directionHintText(direction, offerStop);
 }
 
 // 还亮着的卡片先收进内存，再改显隐。藏了之后 syncItemsFromCards 不会从空 DOM 读回。
@@ -1566,7 +1570,7 @@ function bindDirectionFields() {
     flushLiveCards(n);
     const f = ensureFlow(n);
     const picked = dirEl.value;
-    f.action_direction = (picked === "same" || picked === "reverse") ? picked : null;
+    f.action_direction = (picked === "same" || picked === "reverse" || picked === "stop") ? picked : null;
     refreshSignalSections();
     refreshDirectionFields(n);
     debouncedFlowSync(n.node_id);
@@ -2324,6 +2328,12 @@ const POSITION_QUESTION_TYPES = {
   electric_actuator: true
 };
 
+// 关联后动作方向可以选「停止」的类型。气缸、阀不在这里，下拉里就没有停止。
+const STOP_DIRECTION_TYPES = {
+  servo: true,
+  electric_actuator: true
+};
+
 // 要填「运行方式」的执行机构。和上面那份一样：加一种类型就加一行。目前只有伺服。
 const MOTION_TYPES = {
   servo: true
@@ -2449,6 +2459,7 @@ function cleanDetectionRef(raw) {
 
 // 与 ensureFlow 同一类：重建执行器时必须把 motion 带上，否则面板一刷新就丢。
 // 什么都没填则返回 null，调用方不写这个键。旧伺服因此保持空运行方式。
+// confirm_detection / stop_detection 界面不再填，但旧文件里有的话要原样带回去。
 function normalizeMotion(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const mode = raw.mode === "position" || raw.mode === "velocity" ? raw.mode : "";
@@ -2594,10 +2605,36 @@ function asksMotionQuestion(node) {
   return false;
 }
 
+function offersStopDirection(node) {
+  function hit(item) {
+    const list = (item && item.executors) || [];
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] && STOP_DIRECTION_TYPES[list[i].type]) return true;
+    }
+    return false;
+  }
+  if (hit(node)) return true;
+  if (!node || !node.flow) return false;
+  const ref = findNode(node.flow.related_action_id);
+  return !!(ref && ref !== node && hit(ref));
+}
+
+// 下拉里的「停止」：伺服和电动推杆才出现。已经存成 stop 的旧值仍显示，避免看起来像被清掉。
+function refreshDirectionOptions(node, direction) {
+  const dirEl = document.getElementById("action-direction");
+  if (!dirEl) return false;
+  const offer = offersStopDirection(node);
+  const showStop = offer || direction === "stop";
+  for (let i = 0; i < dirEl.options.length; i++) {
+    if (dirEl.options[i].value === "stop") dirEl.options[i].hidden = !showStop;
+  }
+  return offer;
+}
+
 function panelContext(node) {
   const flow = (node && node.flow && typeof node.flow === "object") ? node.flow : {};
   const kind = node ? (node.type || "step") : "";
-  const direction = (flow.action_direction === "same" || flow.action_direction === "reverse")
+  const direction = (flow.action_direction === "same" || flow.action_direction === "reverse" || flow.action_direction === "stop")
     ? flow.action_direction : "";
   return {
     kind: kind,
@@ -2636,6 +2673,7 @@ const PANEL_SECTION_RULES = [
   { id: "detect", preserve: true, show: function (ctx) {
       if (ctx.structure) return false;
       if (ctx.linked && ctx.step) {
+        if (ctx.direction === "stop") return false;
         if (ctx.direction === "reverse") return true;
         if (ctx.direction === "same" && !ctx.asksPosition) return false;
         if (ctx.direction === "same" && ctx.asksPosition) return ctx.samePosition !== true;
@@ -2651,8 +2689,10 @@ const PANEL_SECTION_RULES = [
   { id: "alarm", preserve: true, show: function (ctx) { return !ctx.structure; } },
   { id: "structLinkedLine", preserve: true, show: function (ctx) { return ctx.linked && ctx.structure; } },
   // 伺服运行方式。关联步骤会收起执行机构卡片，这一块仍要能填（每一步的位置/速度不一样）。
-  // 收起时不删 executors[].motion。
-  { id: "motion", preserve: true, show: function (ctx) { return !ctx.structure && ctx.asksMotion; } }
+  // 方向是停止时不用再填。收起时不删 executors[].motion，也不删里面的旧开关。
+  { id: "motion", preserve: true, show: function (ctx) {
+      return !ctx.structure && ctx.asksMotion && ctx.direction !== "stop";
+    } }
 ];
 
 function panelSectionById(id) {
@@ -3250,48 +3290,6 @@ function setMotionControl(card, field, value) {
   if (input.value !== value) input.value = value;
 }
 
-function detectionOptionLabel(det, index) {
-  const alias = det && String(det.signal_alias || "").trim();
-  const kind = det && String(det.type || "").trim();
-  return "反馈 " + (index + 1) + " " + (alias || kind || "未命名");
-}
-
-function fillMotionDetectionSelect(card, field, detections, ref, emptyLabel) {
-  const sel = card.querySelector('[data-motion-field="' + field + '"]');
-  if (!sel || document.activeElement === sel) return;
-  const list = Array.isArray(detections) ? detections : [];
-  const sig = emptyLabel + "|" + list.map(function (d, i) {
-    return i + ":" + ((d && d.signal_alias) || "") + ":" + ((d && d.type) || "");
-  }).join("|");
-  if (sel.getAttribute("data-sig") !== sig) {
-    sel.innerHTML = "";
-    const blank = document.createElement("option");
-    blank.value = "";
-    blank.textContent = emptyLabel;
-    sel.appendChild(blank);
-    list.forEach(function (det, i) {
-      if (!det || typeof det !== "object") return;
-      const opt = document.createElement("option");
-      opt.value = String(i);
-      opt.textContent = detectionOptionLabel(det, i);
-      sel.appendChild(opt);
-    });
-    sel.setAttribute("data-sig", sig);
-  }
-  const resolved = resolveDetectionRef(list, ref);
-  const next = resolved === null ? "" : String(resolved);
-  if (sel.value !== next) sel.value = next;
-}
-
-function refStaleText(detections, ref, kind) {
-  if (!cleanDetectionRef(ref)) return "";
-  if (resolveDetectionRef(detections, ref) !== null) return "";
-  if (kind === "stop") {
-    return "原来选的停止信号对不上了。请重选。重选之前，这一步不会算成功，等到超时就报警。";
-  }
-  return "原来选的确认开关对不上了。请重选。重选之前，不能只靠伺服到位就算成功。";
-}
-
 function motionNumberField(labelText, field, index, placeholder) {
   const wrap = fieldWrap(labelText);
   const inp = document.createElement("input");
@@ -3355,39 +3353,20 @@ function buildMotionCard(n, index) {
     ["relative", "相对位置"]
   ]));
   pos.appendChild(refWrap);
-  const confirmWrap = fieldWrap("到位确认开关（可选）");
-  confirmWrap.appendChild(motionSelect("confirm_detection", index, []));
-  pos.appendChild(confirmWrap);
-  const confirmHint = document.createElement("p");
-  confirmHint.className = "exec-io-hint";
-  confirmHint.textContent = "不选：伺服自己报到位，这一步就成功。选了：伺服到位，并且这个开关也亮，才成功。只到一边不算成功，等到超时走失败（报警）。用来抓住丢步或撞上。";
-  pos.appendChild(confirmHint);
-  const confirmWarn = document.createElement("p");
-  confirmWarn.className = "exec-io-hint motion-warn";
-  confirmWarn.setAttribute("data-motion-warn", "confirm");
-  pos.appendChild(confirmWarn);
+  const posHint = document.createElement("p");
+  posHint.className = "exec-io-hint";
+  posHint.textContent = "伺服自己报到位，这一步就成功。还要一个检测开关一起确认的话，另画一步检测，再用汇合等两边都到。";
+  pos.appendChild(posHint);
   card.appendChild(pos);
 
   const vel = document.createElement("div");
   vel.setAttribute("data-motion-velocity", "1");
   vel.appendChild(motionNumberField("速度", "speed", index, "填数字，单位以后再定"));
-  const stopWrap = fieldWrap("停止信号");
-  stopWrap.appendChild(motionSelect("stop_detection", index, []));
-  vel.appendChild(stopWrap);
-  const stopHint = document.createElement("p");
-  stopHint.className = "exec-io-hint";
-  stopHint.textContent = "这个信号一亮，伺服停下，这一步成功。信号一直不来，到超时就报警。";
-  vel.appendChild(stopHint);
-  const stopWarn = document.createElement("p");
-  stopWarn.className = "exec-io-hint motion-warn";
-  stopWarn.setAttribute("data-motion-warn", "stop");
-  vel.appendChild(stopWarn);
+  const velHint = document.createElement("p");
+  velHint.className = "exec-io-hint";
+  velHint.textContent = "伺服按这个速度转起来，这一步就成功。它会一直转，直到后面有一步关联到这台，方向选「停止」。";
+  vel.appendChild(velHint);
   card.appendChild(vel);
-
-  const empty = document.createElement("p");
-  empty.className = "exec-io-hint";
-  empty.setAttribute("data-motion-empty", "1");
-  card.appendChild(empty);
   return card;
 }
 
@@ -3406,23 +3385,7 @@ function refreshMotionCards(n) {
     setMotionControl(card, "unit", motion.unit || "");
     setMotionControl(card, "position_ref", motion.position_ref || "");
     setMotionControl(card, "speed", motion.speed === null || motion.speed === undefined ? "" : String(motion.speed));
-    fillMotionDetectionSelect(card, "confirm_detection", n.detections, motion.confirm_detection, "不选，伺服到位就算完成");
-    fillMotionDetectionSelect(card, "stop_detection", n.detections, motion.stop_detection, "请选择停止信号");
     applyMotionModeVisibility(card, motion.mode);
-    [["confirm", motion.confirm_detection], ["stop", motion.stop_detection]].forEach(function (pair) {
-      const warn = card.querySelector('[data-motion-warn="' + pair[0] + '"]');
-      if (!warn) return;
-      warn.textContent = refStaleText(n.detections, pair[1], pair[0]);
-      showEl(warn, !!warn.textContent);
-    });
-    const empty = card.querySelector("[data-motion-empty]");
-    if (empty) {
-      const hasDet = (n.detections || []).some(function (d) {
-        return d && (d.signal_alias || d.type || d.signal_type);
-      });
-      empty.textContent = hasDet ? "" : "这一步还没有检测。确认开关和停止信号都从本步已有的检测里选，选中也不另占输入点。";
-      showEl(empty, !hasDet);
-    }
   });
 }
 
@@ -3486,18 +3449,6 @@ function onMotionField(evt) {
     motion.unit = target.value.trim();
   } else if (field === "position_ref") {
     motion.position_ref = target.value === "absolute" || target.value === "relative" ? target.value : null;
-  } else if (field === "confirm_detection" || field === "stop_detection") {
-    if (target.value === "") {
-      motion[field] = null;
-    } else {
-      const di = Number(target.value);
-      const det = (n.detections || [])[di];
-      if (!det) return;
-      motion[field] = {
-        index: di,
-        signal_alias: det.signal_alias ? String(det.signal_alias).trim() : ""
-      };
-    }
   } else {
     return;
   }
