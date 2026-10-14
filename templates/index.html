@@ -210,9 +210,17 @@
                 <small>仅 <b>判断</b> 块用：填了次数，到点就报警，不会无限重试。</small>
               </div>
 
+              <div id="flow-duration-section">
+                <label for="flow-duration-sec">本步时长（秒） <span class="opt-tag">要做多久</span></label>
+                <input type="number" id="flow-duration-sec" min="0" step="any" placeholder="留空 = 没有固定时长" />
+                <small>这一步要保持多久。吸盘保持 2 秒填 2，延时半秒填 0.5。留空则仍按检测或条件完成。不会从步骤名字里猜时间。</small>
+                <small id="flow-duration-warn" style="display:none;"></small>
+              </div>
+
               <div id="flow-timeout-section">
-                <label for="flow-timeout-ms">超时（毫秒）</label>
+                <label for="flow-timeout-ms">超时（毫秒） <span class="opt-tag">最多等多久</span></label>
                 <input type="number" id="flow-timeout-ms" value="5000" min="100" step="100" />
+                <small>超过这个时间还没做完，就按失败动作报警。这不是要做多久。</small>
               </div>
 
               <!-- v1.6：报警内容 —— 同一条报警的「参考信息」。

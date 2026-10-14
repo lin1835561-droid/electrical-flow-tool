@@ -26,6 +26,14 @@ function layer(id) {
   return document.getElementById(id);
 }
 
+// 画布上的「本步时长」。没填就不画。单位在文件里是毫秒，这里换成秒给人看。
+function durationBadgeText(node) {
+  const flow = node && node.flow;
+  const ms = flow && flow.duration_ms;
+  if (typeof ms !== "number" || !isFinite(ms) || ms <= 0) return "";
+  return (Math.round(ms) / 1000) + "秒";
+}
+
 // 绘制 20x20 网格底纹（pattern + 覆盖整块的 rect）
 function drawGrid(svgElement, width, height) {
   const g = layer("grid-layer");
@@ -335,7 +343,20 @@ function renderAll(nodes, connections, selectedId, selectedConnection) {
   (nodes || []).forEach(function (n) {
     const g = drawNode(nodeLayer, n.node_id, n.x, n.y, NODE_W, NODE_H, n.type, n.node_id === selectedId);
     const label = g.querySelector(".node-label");
-    if (label) label.textContent = n.name || "";
+    const badge = durationBadgeText(n);
+    if (label) {
+      label.textContent = n.name || "";
+      if (badge) label.setAttribute("y", String(NODE_H / 2 - 7));
+    }
+    if (badge) {
+      const sub = svgEl("text", {
+        class: "node-duration",
+        x: NODE_W / 2,
+        y: NODE_H - 8
+      });
+      sub.textContent = badge;
+      g.appendChild(sub);
+    }
   });
 
   if (selectedId !== null && selectedId !== undefined) {

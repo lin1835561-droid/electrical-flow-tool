@@ -28,7 +28,7 @@ const SNAP = 20;           // 吸附网格步长
 const TYPE_NAMES = { step: "步骤", merge: "汇合", branch: "分支", end: "结束", decision: "判断" };
 const ACTION_NAMES = { on_success: "成功", on_fail: "失败", parallel: "同时" };
 // 导出文件的版本号。不要抄工程文件里的旧号（曾经一直停在 1.6）。
-const SCHEMA_VERSION = "1.10";
+const SCHEMA_VERSION = "1.11";
 
 // ====== 工具函数 ======
 function findNode(id) {
@@ -307,7 +307,7 @@ async function createNode(type, x, y) {
 //
 // 复制规则：**出线不带、关联一律清**。
 //   带过来：name（加「副本」后缀）/ type / function / executors / detections / notes，
-//           以及 flow 里的 timeout_ms / on_fail_action / max_retry_count / alarm_tag。
+//           以及 flow 里的 timeout_ms / duration_ms / on_fail_action / max_retry_count / alarm_tag。
 //   不带：node_id（后端自动分配）、related_action_id（指向原块会形成自环）、
 //         on_success_next_step / on_fail_next_step / outcomes（出线让用户自己连 ——
 //         否则复制出来的两个块会指向同一个目标，流程走向变得难以排查）、canvas（换新位置）。
@@ -367,6 +367,7 @@ async function copySelectedNode() {
     detections: clonePlain(Array.isArray(n.detections) ? n.detections : []),
     flow: {
       timeout_ms: flow.timeout_ms,
+      duration_ms: flow.duration_ms,
       on_fail_action: flow.on_fail_action,
       max_retry_count: flow.max_retry_count,
       alarm_tag: flow.alarm_tag
@@ -1095,6 +1096,21 @@ const FAIL_ACTION_NAMES = {
 };
 const FLOW_TIMEOUT_DEFAULT = 5000;
 
+// 面板用秒，文件里用毫秒。空 = 没有固定时长。不从步骤名字里拆时间。
+function durationSecondsText(ms) {
+  if (typeof ms !== "number" || !isFinite(ms) || ms <= 0) return "";
+  return String(Math.round(ms) / 1000);
+}
+
+// 空字符串 → null。还没打完的非法数字 → undefined（先别写入）。
+function durationMsFromSecondsInput(text) {
+  const raw = String(text == null ? "" : text).trim();
+  if (raw === "") return null;
+  const sec = Number(raw);
+  if (!isFinite(sec) || sec <= 0) return undefined;
+  return Math.round(sec * 1000);
+}
+
 // 取节点的 flow；缺失或不完整时补齐为 schema.Flow 的默认结构
 // 注意：这里重建的键集必须覆盖 schema.Flow 的**全部**字段，
 // 漏掉哪个键就会在下次刷新面板时把它悄悄丢掉
@@ -1110,6 +1126,10 @@ function ensureFlow(n) {
     on_fail_action: FAIL_ACTIONS.indexOf(f.on_fail_action) >= 0 ? f.on_fail_action : "alarm_stop",
     on_fail_next_step: (f.on_fail_next_step === undefined) ? null : f.on_fail_next_step,
     timeout_ms: (typeof f.timeout_ms === "number" && f.timeout_ms > 0) ? f.timeout_ms : FLOW_TIMEOUT_DEFAULT,
+    // 本步时长（毫秒）。必须留在重建键集里，否则面板一刷新就把填过的时长丢掉。
+    // 空、0、非数字 = 没有固定时长。不根据步骤名字填写。
+    duration_ms: (typeof f.duration_ms === "number" && isFinite(f.duration_ms) && f.duration_ms > 0)
+      ? Math.round(f.duration_ms) : null,
     // 同一台设备的另一步。必须列在这里 —— 本函数是「重建键集」，漏一个键就会在下次刷新面板时把它丢掉。
     related_action_id: (f.related_action_id === undefined) ? null : f.related_action_id,
     // v1.4：decision 重试上限。同样必须列入，否则面板一刷新就被抹掉。
@@ -1170,10 +1190,12 @@ function refreshFlowSection() {
 
   const actionEl = document.getElementById("flow-fail-action");
   const timeoutEl = document.getElementById("flow-timeout-ms");
+  const durationEl = document.getElementById("flow-duration-sec");
   const retrySec = document.getElementById("flow-retry-section");
   const retryEl = document.getElementById("flow-max-retry");
   const failSec = document.getElementById("flow-fail-section");
   const timeoutSec = document.getElementById("flow-timeout-section");
+  const durationSec = document.getElementById("flow-duration-section");
 
   // phase3-update2-018：原先这里还要渲染「成功→下一个节点 / 失败→下一个节点」两个下拉
   // （candidates 列表 + 结果标签 + 灰态提示）。去向现在一律由连线决定（面板「+ 连接节点」
@@ -1182,17 +1204,34 @@ function refreshFlowSection() {
 
   if (actionEl) actionEl.value = flow.on_fail_action;
   if (timeoutEl) timeoutEl.value = flow.timeout_ms;
+  if (durationEl) durationEl.dataset.nodeId = String(n.node_id);
+  if (durationEl && document.activeElement !== durationEl) {
+    const text = durationSecondsText(flow.duration_ms);
+    if (durationEl.value !== text) durationEl.value = text;
+  }
 
-  // 只藏 UI、不动数据。汇合/分支/结束收起失败动作和超时；重试只给判断块。
+  // 只藏 UI、不动数据。汇合/分支/结束收起失败动作和超时；本步时长只给普通步骤；重试只给判断块。
   showEl(failSec, rule.fail);
   showEl(timeoutSec, rule.timeout);
+  showEl(durationSec, rule.duration);
   showEl(retrySec, rule.retry);
+  refreshDurationWarn(flow);
   if (retryEl) retryEl.value = (flow.max_retry_count === null || flow.max_retry_count === undefined)
     ? "" : String(flow.max_retry_count);
 
   refreshAlarmSection(n, flow);
   const alarmOn = !!(el("flow-alarm-section") && el("flow-alarm-section").style.display !== "none");
-  section.style.display = (rule.fail || rule.timeout || rule.retry || alarmOn) ? "block" : "none";
+  section.style.display = (rule.fail || rule.timeout || rule.duration || rule.retry || alarmOn) ? "block" : "none";
+}
+
+function refreshDurationWarn(flow) {
+  const warn = el("flow-duration-warn");
+  if (!warn) return;
+  const held = flow && flow.duration_ms;
+  const limit = flow && flow.timeout_ms;
+  const over = typeof held === "number" && held > 0 && typeof limit === "number" && limit > 0 && held > limit;
+  warn.textContent = over ? "本步时长比超时还长。到了超时会先报警，这一步还没做完。" : "";
+  showEl(warn, over);
 }
 
 // v1.5：报警标识区（跨节点的「同一个报警」约定）。
@@ -1607,6 +1646,7 @@ function bindFlowBindings() {
       const v = parseInt(timeoutEl.value, 10);
       if (isNaN(v) || v <= 0) return; // 非法中间态：等失焦后再归一
       c.flow.timeout_ms = v;
+      refreshDurationWarn(c.flow);
       debouncedFlowSync(c.node.node_id);
     });
     timeoutEl.addEventListener("blur", function () {
@@ -1614,6 +1654,35 @@ function bindFlowBindings() {
       if (!n) return;
       const v = parseInt(timeoutEl.value, 10);
       if (isNaN(v) || v <= 0) timeoutEl.value = ensureFlow(n).timeout_ms;
+      refreshDurationWarn(ensureFlow(n));
+    });
+  }
+
+  const durationEl = document.getElementById("flow-duration-sec");
+  if (durationEl) {
+    durationEl.addEventListener("input", function () {
+      const c = currentFlow();
+      if (!c) return;
+      const parsed = durationMsFromSecondsInput(durationEl.value);
+      if (parsed === undefined) return;
+      c.flow.duration_ms = parsed;
+      refreshDurationWarn(c.flow);
+      debouncedFlowSync(c.node.node_id);
+      if (typeof renderAll === "function") renderAll(nodes, null, selectedNodeId, selectedConnection);
+    });
+    durationEl.addEventListener("blur", function () {
+      const nodeId = Number(durationEl.dataset.nodeId);
+      const n = findNode(isFinite(nodeId) ? nodeId : selectedNodeId);
+      if (!n) return;
+      const parsed = durationMsFromSecondsInput(durationEl.value);
+      const f = ensureFlow(n);
+      if (parsed !== undefined) f.duration_ms = parsed;
+      if (selectedNodeId === n.node_id) {
+        durationEl.value = durationSecondsText(f.duration_ms);
+        refreshDurationWarn(f);
+      }
+      debouncedFlowSync(n.node_id);
+      if (typeof renderAll === "function") renderAll(nodes, null, selectedNodeId, selectedConnection);
     });
   }
 
@@ -2489,6 +2558,8 @@ const PANEL_SECTION_RULES = [
     } },
   { id: "fail", preserve: true, show: function (ctx) { return !ctx.structure; } },
   { id: "timeout", preserve: true, show: function (ctx) { return !ctx.structure; } },
+  // 本步时长只问普通步骤。判断是在等条件成不成立，不问「要做多久」。藏起来不删已填的数。
+  { id: "duration", preserve: true, show: function (ctx) { return ctx.step; } },
   { id: "retry", preserve: true, show: function (ctx) { return ctx.decision; } },
   { id: "alarm", preserve: true, show: function (ctx) { return !ctx.structure; } },
   { id: "structLinkedLine", preserve: true, show: function (ctx) { return ctx.linked && ctx.structure; } }
@@ -2520,7 +2591,7 @@ function sectionRuleFor(node) {
     return {
       fn: false, exec: false, det: false, simple: false, structure: false,
       related: false, direction: false, samePosition: false,
-      fail: false, timeout: false, retry: false, alarm: false, structLinkedLine: false
+      fail: false, timeout: false, duration: false, retry: false, alarm: false, structLinkedLine: false
     };
   }
   return {
@@ -2535,6 +2606,7 @@ function sectionRuleFor(node) {
     samePosition: sectionVisible("samePosition", node),
     fail: sectionVisible("fail", node),
     timeout: sectionVisible("timeout", node),
+    duration: sectionVisible("duration", node),
     retry: sectionVisible("retry", node),
     alarm: sectionVisible("alarm", node),
     structLinkedLine: sectionVisible("structLinkedLine", node)

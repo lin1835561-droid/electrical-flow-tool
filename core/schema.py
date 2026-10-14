@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
-SCHEMA_VERSION = "1.10"
+SCHEMA_VERSION = "1.11"
 
 # v1.10：分支的出线不是二选一，每一条都同时开始。
 PARALLEL_ACTION = "parallel"
@@ -201,6 +201,9 @@ class Flow:
     on_fail_action: str = "alarm_stop"
     on_fail_next_step: Optional[int] = None
     timeout_ms: int = 5000
+    # v1.11：本步要保持多久（毫秒）。None = 没有固定时长，仍按检测或条件完成。
+    # 和 timeout_ms 不是一回事：超时是最多等多久就报警。不要从步骤名字里猜这个数。
+    duration_ms: Optional[int] = None
     # 同一台物理设备的另一步。v1.8 起不限执行机构类型。
     # 例：Node 10 的 related_action_id = 5，表示和 Node 5 是同一台。
     # 连通的节点点数只算一次（见 count_linked_executor_io）。
@@ -386,6 +389,18 @@ def count_executor_io(executor: Any) -> dict[str, int]:
     if "脉冲" in mode:
         return {"di": 0, "do": 1, "hs_di": 0, "hs_do": 1}
     return {"di": 0, "do": 1, "hs_di": 0, "hs_do": 0}
+
+
+def clean_duration_ms(value: Any) -> Optional[int]:
+    """本步时长（毫秒）。空、0、负数、非数字都当成没有固定时长。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and (value != value or value in (float("inf"), float("-inf"))):
+        return None
+    ms = int(round(float(value)))
+    if ms <= 0:
+        return None
+    return ms
 
 
 def _as_int(value: Any) -> Optional[int]:
@@ -585,6 +600,7 @@ def upgrade_loaded_node(node: dict[str, Any]) -> dict[str, Any]:
     on_success_next_step / on_fail_next_step 收成空，避免下游把其中一条当成唯一下一步。
     原来的目标都留在 outcomes 里，不丢。
     汇合：flow.join_mode 写成 "and"（等全部入线完成再继续）。
+    本步时长：缺 duration_ms 时补 null，不从步骤名字里猜。已填写的毫秒数保留。
     """
     node_type = node.get("type") if isinstance(node.get("type"), str) else "step"
     raw_flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
@@ -598,6 +614,7 @@ def upgrade_loaded_node(node: dict[str, Any]) -> dict[str, Any]:
         flow["join_mode"] = JOIN_AND
     else:
         flow["join_mode"] = None
+    flow["duration_ms"] = clean_duration_ms(flow.get("duration_ms"))
 
     if node_type == "branch":
         seen: list[int] = []

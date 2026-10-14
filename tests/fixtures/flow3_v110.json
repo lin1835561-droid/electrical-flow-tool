@@ -1,0 +1,1570 @@
+{
+  "schema_version": "1.10",
+  "project": {
+    "name": "__t_proj__",
+    "equipment_name": "__t_eq__",
+    "description": ""
+  },
+  "devices": [],
+  "nodes": [
+    {
+      "node_id": 1,
+      "name": "HMI组态按钮启动",
+      "type": "step",
+      "function": "operator_action",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 3,
+        "on_fail_action": "alarm_stop",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 3,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 220,
+        "y": -160
+      }
+    },
+    {
+      "node_id": 2,
+      "name": "温控表温度满足",
+      "type": "step",
+      "function": "status_feedback",
+      "executors": [],
+      "detections": [
+        {
+          "device_id": "",
+          "type": "温度传感器",
+          "part_model": "",
+          "signal_alias": "温度达到",
+          "signal_type": "DI常开"
+        }
+      ],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "温度传感器",
+        "part_model": "",
+        "signal_alias": "温度达到",
+        "signal_type": "DI常开"
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 3,
+        "on_fail_action": "alarm_stop",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 3,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": -40,
+        "y": -160
+      }
+    },
+    {
+      "node_id": 3,
+      "name": "汇合1",
+      "type": "merge",
+      "function": "other",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 4,
+        "on_fail_action": "alarm_stop",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": "and"
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 4,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 100,
+        "y": -40
+      }
+    },
+    {
+      "node_id": 4,
+      "name": "袋库检测开关检测到",
+      "type": "step",
+      "function": "status_feedback",
+      "executors": [],
+      "detections": [
+        {
+          "device_id": "",
+          "type": "光电传感器",
+          "part_model": "",
+          "signal_alias": "",
+          "signal_type": "DI常开"
+        }
+      ],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "光电传感器",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": "DI常开"
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 34,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": 8,
+        "timeout_ms": 15000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 8,
+          "action_type": "on_fail"
+        },
+        {
+          "condition": "",
+          "target_node": 34,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 100,
+        "y": 40
+      }
+    },
+    {
+      "node_id": 5,
+      "name": "取袋气缸下降到位",
+      "type": "step",
+      "function": "actuator_output",
+      "executors": [
+        {
+          "device_id": "",
+          "type": "cylinder",
+          "model": "ABC",
+          "parameters": {},
+          "control_mode": "单电控"
+        }
+      ],
+      "detections": [
+        {
+          "device_id": "",
+          "type": "磁性开关",
+          "part_model": "",
+          "signal_alias": "取袋气缸下降到位",
+          "signal_type": "DI常开"
+        }
+      ],
+      "executor": {
+        "device_id": "",
+        "type": "cylinder",
+        "model": "ABC",
+        "parameters": {},
+        "control_mode": "单电控"
+      },
+      "detection": {
+        "device_id": "",
+        "type": "磁性开关",
+        "part_model": "",
+        "signal_alias": "取袋气缸下降到位",
+        "signal_type": "DI常开"
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 6,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": 9,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 6,
+          "action_type": "on_success"
+        },
+        {
+          "condition": "",
+          "target_node": 9,
+          "action_type": "on_fail"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 100,
+        "y": 260
+      }
+    },
+    {
+      "node_id": 6,
+      "name": "取袋吸盘动作2S",
+      "type": "step",
+      "function": "actuator_output",
+      "executors": [
+        {
+          "device_id": "",
+          "type": "valve",
+          "model": "",
+          "parameters": {},
+          "control_mode": "单电控"
+        }
+      ],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "valve",
+        "model": "",
+        "parameters": {},
+        "control_mode": "单电控"
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 10,
+        "on_fail_action": "alarm_stop",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 10,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 100,
+        "y": 340
+      }
+    },
+    {
+      "node_id": 8,
+      "name": "袋子缺失报警",
+      "type": "step",
+      "function": "alarm_notice",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": null,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "袋子缺失报警",
+        "join_mode": null
+      },
+      "outcomes": [],
+      "notes": "",
+      "canvas": {
+        "x": 360,
+        "y": 40
+      }
+    },
+    {
+      "node_id": 9,
+      "name": "取袋气缸下降到位检测出错报警",
+      "type": "step",
+      "function": "alarm_notice",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": null,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "取袋气缸下降到位检测出错报警",
+        "join_mode": null
+      },
+      "outcomes": [],
+      "notes": "",
+      "canvas": {
+        "x": 340,
+        "y": 260
+      }
+    },
+    {
+      "node_id": 10,
+      "name": "取袋气缸上升到位",
+      "type": "step",
+      "function": "actuator_output",
+      "executors": [
+        {
+          "device_id": "",
+          "type": "cylinder",
+          "model": "ABC",
+          "parameters": {},
+          "control_mode": "单电控"
+        }
+      ],
+      "detections": [
+        {
+          "device_id": "",
+          "type": "磁性开关",
+          "part_model": "",
+          "signal_alias": "取袋气缸上升到位",
+          "signal_type": "DI常开"
+        }
+      ],
+      "executor": {
+        "device_id": "",
+        "type": "cylinder",
+        "model": "ABC",
+        "parameters": {},
+        "control_mode": "单电控"
+      },
+      "detection": {
+        "device_id": "",
+        "type": "磁性开关",
+        "part_model": "",
+        "signal_alias": "取袋气缸上升到位",
+        "signal_type": "DI常开"
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 12,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": 11,
+        "timeout_ms": 5000,
+        "related_action_id": 5,
+        "action_direction": "reverse",
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 11,
+          "action_type": "on_fail"
+        },
+        {
+          "condition": "",
+          "target_node": 12,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 100,
+        "y": 420
+      }
+    },
+    {
+      "node_id": 11,
+      "name": "取袋气缸上升到位检测出错报警",
+      "type": "step",
+      "function": "alarm_notice",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": null,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "取袋气缸上升到位检测出错报警",
+        "join_mode": null
+      },
+      "outcomes": [],
+      "notes": "",
+      "canvas": {
+        "x": 360,
+        "y": 400
+      }
+    },
+    {
+      "node_id": 12,
+      "name": "取袋吸盘气压是否满足",
+      "type": "decision",
+      "function": "status_feedback",
+      "executors": [],
+      "detections": [
+        {
+          "device_id": "",
+          "type": "压力开关",
+          "part_model": "",
+          "signal_alias": "取袋吸盘压力",
+          "signal_type": "DI常开"
+        }
+      ],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "压力开关",
+        "part_model": "",
+        "signal_alias": "取袋吸盘压力",
+        "signal_type": "DI常开"
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 16,
+        "on_fail_action": "ignore",
+        "on_fail_next_step": 14,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 14,
+          "action_type": "on_fail"
+        },
+        {
+          "condition": "",
+          "target_node": 16,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 100,
+        "y": 520
+      }
+    },
+    {
+      "node_id": 14,
+      "name": "取袋吸盘失败次数>=3",
+      "type": "decision",
+      "function": "other",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 15,
+        "on_fail_action": "rollback",
+        "on_fail_next_step": 4,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": 3,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 4,
+          "action_type": "on_fail"
+        },
+        {
+          "condition": "",
+          "target_node": 15,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 300,
+        "y": 520
+      }
+    },
+    {
+      "node_id": 15,
+      "name": "取袋吸盘压力无法满足报警",
+      "type": "step",
+      "function": "alarm_notice",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": null,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "取袋吸盘压力无法满足报警",
+        "join_mode": null
+      },
+      "outcomes": [],
+      "notes": "",
+      "canvas": {
+        "x": 560,
+        "y": 520
+      }
+    },
+    {
+      "node_id": 16,
+      "name": "移袋气缸伸出到位",
+      "type": "step",
+      "function": "actuator_output",
+      "executors": [
+        {
+          "device_id": "",
+          "type": "cylinder",
+          "model": "",
+          "parameters": {},
+          "control_mode": "单电控"
+        }
+      ],
+      "detections": [
+        {
+          "device_id": "",
+          "type": "磁性开关",
+          "part_model": "",
+          "signal_alias": "移袋气缸伸出到位",
+          "signal_type": "DI常开"
+        }
+      ],
+      "executor": {
+        "device_id": "",
+        "type": "cylinder",
+        "model": "",
+        "parameters": {},
+        "control_mode": "单电控"
+      },
+      "detection": {
+        "device_id": "",
+        "type": "磁性开关",
+        "part_model": "",
+        "signal_alias": "移袋气缸伸出到位",
+        "signal_type": "DI常开"
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 18,
+        "on_fail_action": "alarm_stop",
+        "on_fail_next_step": 17,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 17,
+          "action_type": "on_fail"
+        },
+        {
+          "condition": "",
+          "target_node": 18,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 100,
+        "y": 660
+      }
+    },
+    {
+      "node_id": 17,
+      "name": "移袋气缸伸出到位检测出错",
+      "type": "step",
+      "function": "alarm_notice",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": null,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [],
+      "notes": "",
+      "canvas": {
+        "x": 320,
+        "y": 660
+      }
+    },
+    {
+      "node_id": 18,
+      "name": "取袋气缸再次下降",
+      "type": "step",
+      "function": "actuator_output",
+      "executors": [
+        {
+          "device_id": "",
+          "type": "cylinder",
+          "model": "ABC",
+          "parameters": {},
+          "control_mode": "单电控"
+        }
+      ],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "cylinder",
+        "model": "ABC",
+        "parameters": {},
+        "control_mode": "单电控"
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 22,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": 21,
+        "timeout_ms": 5000,
+        "related_action_id": 5,
+        "action_direction": "same",
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "取袋气缸下降到位检测出错报警",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 21,
+          "action_type": "on_fail"
+        },
+        {
+          "condition": "",
+          "target_node": 22,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 100,
+        "y": 780
+      }
+    },
+    {
+      "node_id": 21,
+      "name": "取袋气缸下降到位检测出错报警",
+      "type": "step",
+      "function": "alarm_notice",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": null,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "取袋气缸下降到位检测出错报警",
+        "join_mode": null
+      },
+      "outcomes": [],
+      "notes": "",
+      "canvas": {
+        "x": 320,
+        "y": 780
+      }
+    },
+    {
+      "node_id": 22,
+      "name": "取袋吸盘松开袋子",
+      "type": "step",
+      "function": "actuator_output",
+      "executors": [
+        {
+          "device_id": "",
+          "type": "valve",
+          "model": "",
+          "parameters": {},
+          "control_mode": "单电控"
+        }
+      ],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "valve",
+        "model": "",
+        "parameters": {},
+        "control_mode": "单电控"
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 23,
+        "on_fail_action": "ignore",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": 6,
+        "action_direction": "reverse",
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 23,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 100,
+        "y": 900
+      }
+    },
+    {
+      "node_id": 23,
+      "name": "延时0.5s",
+      "type": "step",
+      "function": "other",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 28,
+        "on_fail_action": "ignore",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 28,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 100,
+        "y": 1000
+      }
+    },
+    {
+      "node_id": 24,
+      "name": "伺服输送送袋子",
+      "type": "step",
+      "function": "other",
+      "executors": [
+        {
+          "device_id": "",
+          "type": "servo",
+          "model": "",
+          "parameters": {},
+          "control_mode": "脉冲控制",
+          "io_config": {
+            "control_bus": "pulse",
+            "di_home": true,
+            "di_limit_pos": true,
+            "di_limit_neg": true,
+            "di_alarm": true,
+            "do_pulse": true,
+            "do_direction": true,
+            "do_alarm_reset": true,
+            "hs_di_1": false,
+            "hs_di_2": false,
+            "do_extend": false,
+            "do_retract": false
+          }
+        }
+      ],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "servo",
+        "model": "",
+        "parameters": {},
+        "control_mode": "脉冲控制",
+        "io_config": {
+          "control_bus": "pulse",
+          "di_home": true,
+          "di_limit_pos": true,
+          "di_limit_neg": true,
+          "di_alarm": true,
+          "do_pulse": true,
+          "do_direction": true,
+          "do_alarm_reset": true,
+          "hs_di_1": false,
+          "hs_di_2": false,
+          "do_extend": false,
+          "do_retract": false
+        }
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 25,
+        "on_fail_action": "alarm_stop",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 25,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 100,
+        "y": 1120
+      }
+    },
+    {
+      "node_id": 25,
+      "name": "送袋到位检测",
+      "type": "step",
+      "function": "status_feedback",
+      "executors": [],
+      "detections": [
+        {
+          "device_id": "",
+          "type": "光电传感器",
+          "part_model": "",
+          "signal_alias": "袋子到位检测",
+          "signal_type": "DI常开"
+        }
+      ],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "光电传感器",
+        "part_model": "",
+        "signal_alias": "袋子到位检测",
+        "signal_type": "DI常开"
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 27,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": 26,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 26,
+          "action_type": "on_fail"
+        },
+        {
+          "condition": "",
+          "target_node": 27,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 100,
+        "y": 1240
+      }
+    },
+    {
+      "node_id": 26,
+      "name": "伺服送袋后无法检测到袋子",
+      "type": "step",
+      "function": "alarm_notice",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": null,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "伺服送袋后无法检测到袋子",
+        "join_mode": null
+      },
+      "outcomes": [],
+      "notes": "伺服送袋启动，但一段时间后无法检测到袋子",
+      "canvas": {
+        "x": 340,
+        "y": 1240
+      }
+    },
+    {
+      "node_id": 27,
+      "name": "结束1",
+      "type": "end",
+      "function": "other",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": null,
+        "on_fail_action": "alarm_stop",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [],
+      "notes": "",
+      "canvas": {
+        "x": 100,
+        "y": 1360
+      }
+    },
+    {
+      "node_id": 28,
+      "name": "分支1",
+      "type": "branch",
+      "function": "other",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": null,
+        "on_fail_action": "alarm_stop",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 30,
+          "action_type": "parallel"
+        },
+        {
+          "condition": "",
+          "target_node": 24,
+          "action_type": "parallel"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 340,
+        "y": 1000
+      }
+    },
+    {
+      "node_id": 30,
+      "name": "取袋气缸上升到位",
+      "type": "step",
+      "function": "actuator_output",
+      "executors": [
+        {
+          "device_id": "",
+          "type": "cylinder",
+          "model": "ABC",
+          "parameters": {},
+          "control_mode": "单电控"
+        }
+      ],
+      "detections": [
+        {
+          "device_id": "",
+          "type": "磁性开关",
+          "part_model": "",
+          "signal_alias": "取袋气缸上升到位",
+          "signal_type": "DI常开"
+        }
+      ],
+      "executor": {
+        "device_id": "",
+        "type": "cylinder",
+        "model": "ABC",
+        "parameters": {},
+        "control_mode": "单电控"
+      },
+      "detection": {
+        "device_id": "",
+        "type": "磁性开关",
+        "part_model": "",
+        "signal_alias": "取袋气缸上升到位",
+        "signal_type": "DI常开"
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 32,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": 31,
+        "timeout_ms": 5000,
+        "related_action_id": 10,
+        "action_direction": "same",
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 31,
+          "action_type": "on_fail"
+        },
+        {
+          "condition": "",
+          "target_node": 32,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 560,
+        "y": 1000
+      }
+    },
+    {
+      "node_id": 31,
+      "name": "取袋气缸上升到位检测出错报警",
+      "type": "step",
+      "function": "alarm_notice",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": null,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "取袋气缸上升到位检测出错报警",
+        "join_mode": null
+      },
+      "outcomes": [],
+      "notes": "",
+      "canvas": {
+        "x": 780,
+        "y": 1000
+      }
+    },
+    {
+      "node_id": 32,
+      "name": "移袋气缸缩回到位",
+      "type": "step",
+      "function": "actuator_output",
+      "executors": [
+        {
+          "device_id": "",
+          "type": "cylinder",
+          "model": "",
+          "parameters": {},
+          "control_mode": "单电控"
+        }
+      ],
+      "detections": [
+        {
+          "device_id": "",
+          "type": "磁性开关",
+          "part_model": "",
+          "signal_alias": "移袋气缸缩回到位检测",
+          "signal_type": "DI常开"
+        }
+      ],
+      "executor": {
+        "device_id": "",
+        "type": "cylinder",
+        "model": "",
+        "parameters": {},
+        "control_mode": "单电控"
+      },
+      "detection": {
+        "device_id": "",
+        "type": "磁性开关",
+        "part_model": "",
+        "signal_alias": "移袋气缸缩回到位检测",
+        "signal_type": "DI常开"
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 34,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": 33,
+        "timeout_ms": 5000,
+        "related_action_id": 16,
+        "action_direction": "reverse",
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": null
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 33,
+          "action_type": "on_fail"
+        },
+        {
+          "condition": "",
+          "target_node": 34,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": 560,
+        "y": 1100
+      }
+    },
+    {
+      "node_id": 33,
+      "name": "移袋气缸缩回到位检测报警",
+      "type": "step",
+      "function": "alarm_notice",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": null,
+        "on_fail_action": "alarm_pause",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "移袋气缸缩回到位检测报警",
+        "join_mode": null
+      },
+      "outcomes": [],
+      "notes": "",
+      "canvas": {
+        "x": 780,
+        "y": 1100
+      }
+    },
+    {
+      "node_id": 34,
+      "name": "汇合2",
+      "type": "merge",
+      "function": "other",
+      "executors": [],
+      "detections": [],
+      "executor": {
+        "device_id": "",
+        "type": "",
+        "model": "",
+        "parameters": {},
+        "control_mode": ""
+      },
+      "detection": {
+        "device_id": "",
+        "type": "",
+        "part_model": "",
+        "signal_alias": "",
+        "signal_type": ""
+      },
+      "flow": {
+        "entry_condition": "",
+        "entry_devices": [],
+        "on_success_next_step": 5,
+        "on_fail_action": "alarm_stop",
+        "on_fail_next_step": null,
+        "timeout_ms": 5000,
+        "related_action_id": null,
+        "action_direction": null,
+        "same_position": null,
+        "max_retry_count": null,
+        "alarm_tag": "",
+        "join_mode": "and"
+      },
+      "outcomes": [
+        {
+          "condition": "",
+          "target_node": 5,
+          "action_type": "on_success"
+        }
+      ],
+      "notes": "",
+      "canvas": {
+        "x": -60,
+        "y": 160
+      }
+    }
+  ]
+}
