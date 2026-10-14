@@ -128,6 +128,7 @@
                   <option value="">请选择（必填）</option>
                   <option value="same">同方向（再次执行）</option>
                   <option value="reverse">反方向（复位/返回）</option>
+                  <option value="stop" hidden>停止</option>
                 </select>
                 <small id="action-direction-hint" class="related-action-hint"></small>
               </div>
@@ -176,7 +177,7 @@
             <div id="motion-section" style="display:none;">
               <h4>运行方式</h4>
               <p id="motion-role-hint" class="exec-io-hint" style="display:none;"></p>
-              <p class="exec-io-hint">伺服这一步怎么走完。走位置，或走速度。开关从本步已经有的检测里选，不另占一个输入点。</p>
+              <p class="exec-io-hint">伺服这一步怎么走完。走位置：伺服自己报到位就算成功。走速度：按这个速度转起来就算成功，一直转到后面关联的「停止」那一步。</p>
               <div id="motion-list"></div>
             </div>
 

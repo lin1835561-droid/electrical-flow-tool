@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
-SCHEMA_VERSION = "1.12"
+SCHEMA_VERSION = "1.13"
 
 # v1.10：分支的出线不是二选一，每一条都同时开始。
 PARALLEL_ACTION = "parallel"
@@ -95,10 +95,14 @@ FAIL_ACTIONS = ("alarm_stop", "alarm_pause", "retry", "ignore", "rollback")
 # v1.9：这份名单同时决定「同方向还要不要问同一位置」。在名单里 → 问；不在 → 同方向直接沿用检测。
 CHECKLIST_IO_TYPES = ("servo", ELECTRIC_ACTUATOR_TYPE)
 
-# 已关联步骤的动作方向（v1.9）。缺省 None = 还没选（旧数据）。只在 related_action_id 有值时必填。
-ACTION_DIRECTIONS = ("same", "reverse")
+# 已关联步骤的动作方向（v1.9，v1.13 增加 stop）。缺省 None = 还没选（旧数据）。
+# 只在 related_action_id 有值时必填。stop 只给伺服 / 电动推杆（CHECKLIST_IO_TYPES）。
+# 气缸、阀等没有这一项。选了 stop 也不另占点。
+ACTION_DIRECTIONS = ("same", "reverse", "stop")
 
 # v1.12：伺服这一步怎么走完。只存在 executors[].motion，不进 flow，也不另占 DI/DO。
+# v1.13：走位置靠伺服自己报到位；走速度只记速度，转起来就算这一步成功。
+# confirm_detection / stop_detection 是旧文件留下的，读的时候保留，成功与否不要看它们。
 MOTION_MODES = ("position", "velocity")
 POSITION_REFS = ("absolute", "relative")
 
@@ -154,6 +158,7 @@ class Executor:
     # 伺服控制方式 + 勾选 / 电动推杆勾选。空字典 = 未配置（读回来当没有）。
     io_config: dict[str, Any] = field(default_factory=dict)
     # v1.12：伺服运行方式。None = 还没填（旧文件）。不参与 IO 计数。
+    # v1.13 起界面不再填确认开关和停止信号；旧值留在这个字典里，逻辑不读。
     motion: Optional[dict[str, Any]] = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -216,11 +221,12 @@ class Flow:
     # 默认 None = 未关联（旧数据无此键，读回来仍是 None）。
     related_action_id: Optional[int] = None
     # v1.9：已关联步骤相对那一步的动作方向。藏起来不清这个值。
-    # same = 同方向（再次执行）；reverse = 反方向（复位/返回）；None = 还没选。
+    # same = 同方向（再次执行）；reverse = 反方向（复位/返回）；
+    # stop = 停止（v1.13，仅伺服 / 电动推杆）；None = 还没选。
     action_direction: Optional[str] = None
     # v1.9：仅伺服 / 电动推杆、且动作方向是 same 时有意义。
     # True = 同一位置，沿用对方检测；False = 换了位置，检测自己填；None = 还没问或不适用。
-    # 藏起来不清（不要学伺服点表「藏了就清勾」）。
+    # 方向改成 stop 时这一问藏起来，已填的 true/false 留着，不要改成 false。
     same_position: Optional[bool] = None
     # v1.4：decision 节点的重试计数器上限（None = 不限次 / 非 decision 节点不适用）。
     # Agent 读到此值 >0 时生成 PLC 计数器逻辑 + 超阈值报警（见 PHASE4-INTEGRATION.md §3.4）。
@@ -450,6 +456,7 @@ def normalize_motion(raw: Any) -> Optional[dict[str, Any]]:
 
     旧文件没有 motion。不要补一个假的目标位置或速度。
     已经填过的数，界面收起时也原样保留。
+    confirm_detection / stop_detection 同样保留。v1.13 起不拿它们判断成功，也不要因此删掉。
     """
     if not isinstance(raw, dict):
         return None
@@ -602,12 +609,15 @@ def inherits_linked_detection(node: Any) -> bool:
 
     只藏不删：调用方跳过计数即可，不要清掉本步的 detections[]。
     没写 action_direction 的旧数据返回 False，检测仍按每条各计（v1.8 口径）。
+    action_direction 为 stop 时也返回 True：停止步不另计检测，不管 same_position。
     """
     if not isinstance(node, dict):
         return False
     flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
     if _as_int(flow.get("related_action_id")) is None:
         return False
+    if flow.get("action_direction") == "stop":
+        return True
     if flow.get("action_direction") != "same":
         return False
     types = []
@@ -628,7 +638,8 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
     其它执行机构每台 1 个 DO。
 
     检测元件：反方向各计各的。同方向且沿用对方检测时，本步的 detections[] 不另计 DI
-    （数据还在节点上）。没填动作方向的旧数据仍按每条反馈各计。
+    （数据还在节点上）。停止（stop）这一步的检测也不另计。没填动作方向的旧数据仍按每条反馈各计。
+    停止步上的勾选仍并进这一台，不会因为多了一步就再加一套点。
 
     单个节点上挂了多个执行机构、又没和别的节点关联时，仍按每个动作各算一台。
     """

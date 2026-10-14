@@ -158,7 +158,7 @@ class BagMachineReadableTest(unittest.TestCase):
             count_executor_io(executor),
             {"di": 0, "do": 1, "hs_di": 0, "hs_do": 1},
         )
-        self.assertEqual(SCHEMA_VERSION, "1.12")
+        self.assertEqual(SCHEMA_VERSION, "1.13")
         self.assertIsNone(executor.get("motion"))
         raw_text = (ROOT / "data" / "nodes.json").read_text(encoding="utf-8")
         self.assertNotIn("duration_ms", raw_text)
@@ -633,6 +633,35 @@ must(linkedMotion.executors[0].motion.speed === 20, "showing the section does no
 const hiddenCopy = context.keepHiddenList(false, [], linkedMotion.executors);
 must(hiddenCopy[0].motion.stop_detection.signal_alias === "停", "empty executor DOM does not drop motion");
 
+const stopServo = {
+  type: "step", function: "actuator_output",
+  executors: [{ type: "servo", motion: { mode: "velocity", speed: 20, stop_detection: { index: 0, signal_alias: "停" }, confirm_detection: { index: 1, signal_alias: "到位" } } }],
+  detections: [{ signal_alias: "停", type: "光电", signal_type: "DI常开" }],
+  flow: { related_action_id: 1, action_direction: "stop", same_position: true }
+};
+rule = ruleOf(stopServo);
+must(rule.direction === true && rule.samePosition === false && rule.motion === false && rule.exec === false && rule.det === false, "servo stop hides position, motion, executor and detection");
+must(stopServo.flow.same_position === true && stopServo.executors[0].motion.stop_detection.signal_alias === "停", "hiding stop does not clear stored answers");
+context.ensureFlow(stopServo);
+must(stopServo.flow.action_direction === "stop" && stopServo.flow.same_position === true, "ensureFlow keeps stop");
+must(context.offersStopDirection(stopServo) === true, "servo can choose stop");
+
+const stopRod = {
+  type: "step", function: "actuator_output",
+  executors: [{ type: "electric_actuator" }],
+  detections: [{ signal_alias: "端", type: "霍尔", signal_type: "DI常开" }],
+  flow: { related_action_id: 1, action_direction: "stop", same_position: false }
+};
+rule = ruleOf(stopRod);
+must(rule.direction === true && rule.samePosition === false && rule.motion === false && rule.det === false, "pushrod stop hides position and detection");
+must(context.offersStopDirection(stopRod) === true, "pushrod can choose stop");
+must(context.offersStopDirection(cylinder) === false, "cylinder has no stop");
+const cardSrc = context.buildMotionCard.toString();
+must(cardSrc.indexOf("停止信号") < 0 && cardSrc.indexOf("到位确认") < 0, "velocity and position cards do not ask for those switches");
+must(cardSrc.indexOf("速度") >= 0 && cardSrc.indexOf("目标位置") >= 0, "speed and target stay");
+const keptSwitches = context.normalizeMotion({ mode: "velocity", speed: 30, stop_detection: { index: 0, signal_alias: "停" }, confirm_detection: { index: 1, signal_alias: "到位" } });
+must(keptSwitches.speed === 30 && keptSwitches.stop_detection.signal_alias === "停" && keptSwitches.confirm_detection.signal_alias === "到位", "old switches stay in the data");
+
 const parked = {
   type: "merge",
   executors: [{ type: "servo", motion: { mode: "position", target: 8, unit: "mm", position_ref: "absolute" } }],
@@ -658,7 +687,7 @@ must(commitSrc.indexOf("syncNodeAll") >= 0 && commitSrc.indexOf("debouncedSync")
 class SchemaVersionUpgradeTest(unittest.TestCase):
     def test_editor_export_writes_the_current_version_constant(self):
         text = (ROOT / "static" / "js" / "editor.js").read_text(encoding="utf-8")
-        self.assertIn('const SCHEMA_VERSION = "1.12";', text)
+        self.assertIn('const SCHEMA_VERSION = "1.13";', text)
         self.assertIn("schema_version: SCHEMA_VERSION", text)
         self.assertNotIn('schema_version: project.schema_version', text)
 
@@ -679,11 +708,11 @@ class SchemaVersionUpgradeTest(unittest.TestCase):
                 loaded = load_project_file()
             finally:
                 config.PROJECT_JSON = old
-            self.assertEqual(loaded["schema_version"], "1.12")
+            self.assertEqual(loaded["schema_version"], "1.13")
             self.assertEqual(loaded["project"]["name"], "__t_proj__")
             self.assertEqual(loaded["manual_additions"][0]["name"], "灯")
             saved = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(saved["schema_version"], "1.12")
+            self.assertEqual(saved["schema_version"], "1.13")
             self.assertEqual(saved["project"]["equipment_name"], "__t_eq__")
 
     def test_old_node_keeps_direction_and_branch_lists_every_target(self):
@@ -961,6 +990,57 @@ class ServoMotionTest(unittest.TestCase):
         self.assertEqual(step["flow"]["duration_ms"], 2000)
         self.assertEqual(step["detections"][0]["signal_alias"], "原点")
         self.assertFalse(inherits_linked_detection(step))
+
+    def test_stop_step_adds_no_io_and_old_switches_stay(self):
+        running = {
+            "mode": "velocity",
+            "speed": 25,
+            "stop_detection": {"index": 0, "signal_alias": "停"},
+            "confirm_detection": {"index": 1, "signal_alias": "到位"},
+        }
+        parent = _step(
+            1, "servo", name="伺服输送送袋子", io=_PULSE_FULL,
+            detections=[_det("到位")], motion=running,
+        )
+        alone = count_linked_executor_io([parent])
+        stop = _step(
+            2, "servo", related=1, name="伺服送袋停止", direction="stop",
+            same_position=True, io=_PULSE_FULL, detections=[_det("多出来的")],
+            motion={"mode": "position", "target": 8, "confirm_detection": {"index": 0, "signal_alias": "到位"}},
+        )
+        both = count_linked_executor_io([parent, stop])
+        self.assertEqual(both["devices"], 1)
+        self.assertEqual(both["di"], alone["di"])
+        self.assertEqual(both["do"], alone["do"])
+        self.assertEqual(both["hs_do"], alone["hs_do"])
+        self.assertEqual(alone["di"], 4)
+        self.assertEqual(alone["do"], 3)
+        self.assertTrue(inherits_linked_detection(stop))
+        self.assertFalse(inherits_linked_detection(parent))
+        cleaned = _clean_executor(parent["executors"][0])
+        self.assertEqual(cleaned["motion"]["speed"], 25)
+        self.assertEqual(cleaned["motion"]["stop_detection"]["signal_alias"], "停")
+        self.assertEqual(cleaned["motion"]["confirm_detection"]["signal_alias"], "到位")
+        self.assertEqual(stop["flow"]["action_direction"], "stop")
+        self.assertTrue(stop["flow"]["same_position"])
+        self.assertEqual(stop["executors"][0]["motion"]["target"], 8)
+
+        rod = _step(1, "electric_actuator", name="推出", io=_PUSHROD_FULL, detections=[_det("伸出位")])
+        rod_stop = _step(
+            2, "electric_actuator", related=1, name="推杆停止", direction="stop",
+            io=_PUSHROD_FULL, detections=[_det("多出来的")],
+        )
+        rod_alone = count_linked_executor_io([rod])
+        rod_both = count_linked_executor_io([rod, rod_stop])
+        self.assertEqual(rod_both["di"], rod_alone["di"])
+        self.assertEqual(rod_both["do"], rod_alone["do"])
+        self.assertEqual(rod_both["hs_di"], 2)
+        self.assertEqual(rod_both["devices"], 1)
+        self.assertTrue(inherits_linked_detection(rod_stop))
+
+        cylinder = _step(2, "cylinder", related=5, name="上升", direction="stop", detections=[_det("上升到位")])
+        # 气缸没有「停止」这一项。就算文件里写了 stop，检测也不另计，避免把停当成多占一个输入。
+        self.assertTrue(inherits_linked_detection(cylinder))
 
 
 if __name__ == "__main__":
