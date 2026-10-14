@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
-SCHEMA_VERSION = "1.15"
+SCHEMA_VERSION = "1.16"
 
 # v1.10：分支的出线不是二选一，每一条都同时开始。
 PARALLEL_ACTION = "parallel"
@@ -100,15 +100,26 @@ VFD_SPEED_MODES = ("multi", "analog", "comm")  # 多段速端子 / 模拟量 / �
 MOTOR_DIRECTIONS = ("single", "reversible")  # 单向 / 正反转
 HEATER_CONTROLS = ("meter", "plc")  # 温控表 / PLC
 CYLINDER_ENDS = ("extend", "retract")
+CYLINDER_END_DEFAULT = {"extend": "伸出", "retract": "缩回"}
 CYLINDER_END_SUFFIX = {"extend": "伸出到位", "retract": "缩回到位"}
+# 手填别名常见叫法。用户把端名称改成其中某个字之后，以填写的名称为准。
+CYLINDER_END_ALIASES = {
+    "extend": ("伸出", "下降", "前进", "推出"),
+    "retract": ("缩回", "上升", "后退", "收回"),
+}
+CYLINDER_END_STRIP = (
+    "伸出", "缩回", "上升", "下降", "前进", "后退", "推出", "收回",
+    "打开", "关闭", "夹紧", "松开",
+)
 # 写在 executors[].spec。空的不落库。跟当前类型无关的键留着，界面藏起来不删。
 SPEC_TEXT_KEYS = (
     "controller_model", "actuator_mode", "power", "voltage",
     "speed_mode", "direction_mode", "temp_control", "type_name",
+    "end_a_name", "end_b_name",
 )
 SPEC_BOOL_KEYS = (
     "vacuum_detect", "vacuum_break", "reversible", "fault_signal",
-    "thermal_relay", "home", "speed_adjust",
+    "thermal_relay", "home", "speed_adjust", "temp_reached",
 )
 SPEC_COUNT_KEYS = ("custom_di", "custom_do")
 SPEC_TEXT_CHOICES = {
@@ -552,8 +563,9 @@ def _formula_io(executor: dict[str, Any], type_: str) -> Optional[dict[str, int]
             do = 0
         else:
             do = 2 if _spec_flag(executor, "reversible") else 1
+            # 三段速用两个速度端子，不是一个。
             if speed == "multi":
-                do += 1
+                do += 2
         return {"di": fault, "do": do, "hs_di": 0, "hs_do": 0}
     if type_ == "motor":
         do = 2 if _spec_text(executor, "direction_mode") == "reversible" else 1
@@ -565,7 +577,12 @@ def _formula_io(executor: dict[str, Any], type_: str) -> Optional[dict[str, int]
         }
     if type_ == "heater":
         do = 0 if _spec_text(executor, "temp_control") == "meter" else 1
-        return {"di": 0, "do": do, "hs_di": 0, "hs_do": 0}
+        return {
+            "di": int(_spec_flag(executor, "temp_reached")),
+            "do": do,
+            "hs_di": 0,
+            "hs_do": 0,
+        }
     if type_ == "stepper":
         return {
             "di": int(_spec_flag(executor, "home")),
@@ -590,7 +607,7 @@ def count_executor_io(executor: Any) -> dict[str, int]:
 
     伺服、电动推杆，以及 v1.15 的吸盘 / 变频 / 普通电机 / 加热 / 步进 / 振动器 / 自定义类型，
     用本函数的结果**替换**「每个 executor 算 1 个 DO」，不要再加一遍。
-    气缸、输送机、阀、指示灯、急停仍返回全 0，调用方继续按一台 1 个 DO。
+    气缸、输送机、阀、指示灯、急停仍返回全 0。调用方对气缸按单电控 1、双电控 2 计 DO，其余仍是一台 1 个 DO。
 
     旧伺服（没有 io_config.control_bus）：
       control_mode 含「脉冲」且没勾点 → 1 个高速 DO（取袋机「伺服输送」保持这个数）
@@ -908,13 +925,18 @@ def _detection_di(node: dict[str, Any]) -> int:
 
 
 def _grouped_detection_di(by_id: dict[int, dict[str, Any]], groups: dict[int, list[int]]) -> int:
-    """和以前一样按条计 DI。带 cylinder_end 的伸出/缩回，同一台只计一次。"""
+    """和以前一样按条计 DI。同一台气缸的同一端只计一次。
+
+    关联步上已经存着的检测不删。和这一台已有的同一端对得上的不再加一次。
+    判断 / 状态反馈关联到加热时，本步检测留着，但不另计 DI（温度到达只看加热上的勾选）。
+    """
     count = 0
     for member_ids in groups.values():
+        labels = _group_cylinder_labels(by_id, member_ids)
         seen_ends: set[str] = set()
         for node_id in member_ids:
             node = by_id[node_id]
-            if inherits_linked_detection(node):
+            if inherits_linked_detection(node) or _is_heater_wait(node, by_id):
                 continue
             raw = node.get("detections")
             if not isinstance(raw, list):
@@ -922,11 +944,7 @@ def _grouped_detection_di(by_id: dict[int, dict[str, Any]], groups: dict[int, li
             for item in raw:
                 if not _detection_counts(item):
                     continue
-                end = None
-                if detection_is_cylinder_end(item, "extend"):
-                    end = "extend"
-                elif detection_is_cylinder_end(item, "retract"):
-                    end = "retract"
+                end = which_cylinder_end(item, labels)
                 if end:
                     if end in seen_ends:
                         continue
@@ -939,6 +957,26 @@ def _plain_output(type_: str, nodes: list[dict[str, Any]]) -> bool:
     if type_ in CHECKLIST_IO_TYPES:
         return False
     return any(node.get("function") in ("actuator_output", "alarm_output") for node in nodes)
+
+
+def plain_output_points(type_: str, executors: list[dict[str, Any]]) -> tuple[int, int]:
+    """一台普通执行机构的 (DO, cylinder_valve_do)。
+
+    气缸：单电控或没写控制方式是 1，双电控是 2。组里有一步写成双电控就按 2。
+    阀仍是 1，并且计入 cylinder_valve_do。其它类型第二个数是 0。
+    """
+    if type_ == "cylinder":
+        dual = False
+        for ex in executors:
+            mode = ex.get("control_mode") if isinstance(ex.get("control_mode"), str) else ""
+            if mode.strip() == "双电控":
+                dual = True
+                break
+        points = 2 if dual else 1
+        return points, points
+    if type_ == "valve":
+        return 1, 1
+    return 1, 0
 
 
 def inherits_linked_detection(node: Any) -> bool:
@@ -972,7 +1010,7 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
 
     连在一起的节点是同一台物理设备，不是两两配对。
     勾选类（伺服、电动推杆）和 v1.15 的公式类型把组内各步取并集，每个点只计一次。
-    气缸、输送机、阀、指示灯、急停仍是每台 1 个 DO。
+    输送机、阀、指示灯、急停仍是每台 1 个 DO。气缸单电控 1 个 DO，双电控 2 个，并计入 cylinder_valve_do。
 
     检测元件：反方向各计各的。同方向且沿用对方检测时，本步的 detections[] 不另计 DI
     （数据还在节点上）。停止（stop）这一步的检测也不另计。没填动作方向的旧数据仍按每条反馈各计。
@@ -1026,10 +1064,10 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
         total["hs_di"] += counted["hs_di"]
         total["hs_do"] += counted["hs_do"]
 
-    def add_plain(type_: str) -> None:
-        total["do"] += 1
-        if type_ in ("cylinder", "valve"):
-            total["cylinder_valve_do"] += 1
+    def add_plain(type_: str, executors: list[dict[str, Any]]) -> None:
+        points, valve_points = plain_output_points(type_, executors)
+        total["do"] += points
+        total["cylinder_valve_do"] += valve_points
 
     for member_ids in groups.values():
         members = [by_id[node_id] for node_id in member_ids]
@@ -1047,7 +1085,7 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
                     if type_ in CHECKLIST_IO_TYPES or _plain_output(type_, [member]):
                         add_checklist(executor)
                 elif _plain_output(type_, [member]):
-                    add_plain(type_)
+                    add_plain(type_, [executor])
             continue
         by_type: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
         for member, executor in typed:
@@ -1061,7 +1099,7 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
                 if type_ in CHECKLIST_IO_TYPES or _plain_output(type_, owners):
                     add_checklist(_merge_checklist_executor(executors))
             elif _plain_output(type_, owners):
-                add_plain(type_)
+                add_plain(type_, executors)
 
     return total
 
@@ -1098,33 +1136,273 @@ def _nodes_in_component(nodes: list[Any], node_id: int) -> list[dict[str, Any]]:
     return [node for nid, node in by_id.items() if find(nid) == root]
 
 
-def detection_is_cylinder_end(item: Any, end: str) -> bool:
-    """这条检测是不是这台气缸的伸出或缩回到位。手填的磁性开关只要名字对得上就算。"""
-    if end not in CYLINDER_ENDS or not isinstance(item, dict):
-        return False
-    if item.get("cylinder_end") == end:
-        return True
+def cylinder_end_labels(executor: Any) -> dict[str, str]:
+    """A 端 / B 端显示名。没填时是伸出 / 缩回。不改已经写在检测上的别名。"""
+    labels = dict(CYLINDER_END_DEFAULT)
+    if _spec_text(executor, "end_a_name"):
+        labels["extend"] = _spec_text(executor, "end_a_name")
+    if _spec_text(executor, "end_b_name"):
+        labels["retract"] = _spec_text(executor, "end_b_name")
+    return labels
+
+
+def _group_cylinder_labels(by_id: dict[int, dict[str, Any]], member_ids: list[int]) -> dict[str, str]:
+    labels = dict(CYLINDER_END_DEFAULT)
+    for node_id in member_ids:
+        for executor in _typed_executors(by_id[node_id]):
+            if executor.get("type") != "cylinder":
+                continue
+            if _spec_text(executor, "end_a_name"):
+                labels["extend"] = _spec_text(executor, "end_a_name")
+            if _spec_text(executor, "end_b_name"):
+                labels["retract"] = _spec_text(executor, "end_b_name")
+    return labels
+
+
+def _component_cylinder(nodes: list[Any], node_id: int) -> Optional[dict[str, Any]]:
+    chosen: Optional[dict[str, Any]] = None
+    for node in _nodes_in_component(nodes, node_id):
+        for executor in _typed_executors(node):
+            if executor.get("type") != "cylinder":
+                continue
+            chosen = executor
+            if _spec_text(executor, "end_a_name") or _spec_text(executor, "end_b_name"):
+                return executor
+    return chosen
+
+
+def which_cylinder_end(item: Any, labels: Optional[dict[str, str]] = None) -> Optional[str]:
+    """这条检测属于哪一端。带 cylinder_end 的以标记为准。
+
+    否则看别名是不是以「端名称到位」结尾。名称还是默认时，下降到位 / 上升到位
+    这类手填别名也认成对应的一端，避免再自动加一条。
+    """
+    if not isinstance(item, dict):
+        return None
+    tagged = item.get("cylinder_end")
+    if tagged in CYLINDER_ENDS:
+        return tagged
     alias = item.get("signal_alias") if isinstance(item.get("signal_alias"), str) else ""
     kind = item.get("type") if isinstance(item.get("type"), str) else ""
-    suffix = CYLINDER_END_SUFFIX[end]
-    return kind.strip() == "磁性开关" and bool(alias.strip()) and alias.strip().endswith(suffix)
+    alias = alias.strip()
+    if kind.strip() != "磁性开关" or not alias:
+        return None
+    use = labels or dict(CYLINDER_END_DEFAULT)
+    ranked = sorted(use.items(), key=lambda pair: len(pair[1] or ""), reverse=True)
+    for end, label in ranked:
+        if label and alias.endswith(label + "到位"):
+            return end
+    configured = {label for label in use.values() if label}
+    for end, words in CYLINDER_END_ALIASES.items():
+        for word in sorted(words, key=len, reverse=True):
+            if word in configured:
+                continue
+            if alias.endswith(word + "到位"):
+                return end
+    return None
 
 
-def cylinder_end_alias(node: Any, executor: Any, end: str) -> str:
-    source = node if isinstance(node, dict) else {}
-    step = source.get("name") if isinstance(source.get("name"), str) else ""
-    model = ""
-    if isinstance(executor, dict) and isinstance(executor.get("model"), str):
-        model = executor["model"].strip()
-    base = step.strip() or model or "气缸"
-    return base + CYLINDER_END_SUFFIX[end]
+def detection_is_cylinder_end(item: Any, end: str, labels: Optional[dict[str, str]] = None) -> bool:
+    """这条检测是不是这台气缸的这一端。手填的磁性开关只要名字对得上就算。"""
+    if end not in CYLINDER_ENDS:
+        return False
+    return which_cylinder_end(item, labels) == end
 
 
-def ensure_cylinder_end_detection(nodes: Any, node_id: int, end: str) -> bool:
-    """勾上伸出/缩回检测时调用。这一台已经有对应磁性开关就不加第二条。
+def _has_cjk(text: str) -> bool:
+    return any("\u4e00" <= ch <= "\u9fff" for ch in text)
+
+
+def _strip_end_words(text: str, labels: dict[str, str]) -> str:
+    words = list(CYLINDER_END_STRIP)
+    for label in labels.values():
+        if label and label not in words:
+            words.append(label)
+    words.sort(key=len, reverse=True)
+    out = text.strip()
+    changed = True
+    while changed and out:
+        changed = False
+        for word in words:
+            for suffix in (word + "到位", word):
+                if word and len(out) > len(suffix) and out.endswith(suffix):
+                    out = out[: -len(suffix)].rstrip(" -_")
+                    changed = True
+                    break
+            if changed:
+                break
+    return out
+
+
+def _device_name(devices: Any, device_id: str) -> str:
+    if not device_id or not isinstance(devices, list):
+        return ""
+    for dev in devices:
+        if isinstance(dev, dict) and dev.get("device_id") == device_id:
+            name = dev.get("name")
+            return name.strip() if isinstance(name, str) else ""
+    return ""
+
+
+def cylinder_alias_prefix(
+    node: Any,
+    executor: Any,
+    labels: Optional[dict[str, str]] = None,
+    devices: Any = None,
+) -> str:
+    """到位别名的前缀。器件名或像名字的型号优先于步骤名。零件号不当前缀。"""
+    use = labels or dict(CYLINDER_END_DEFAULT)
+    ex = executor if isinstance(executor, dict) else {}
+    device_id = ex.get("device_id") if isinstance(ex.get("device_id"), str) else ""
+    device_name = _device_name(devices, device_id.strip())
+    model = ex.get("model").strip() if isinstance(ex.get("model"), str) else ""
+    step = ""
+    if isinstance(node, dict) and isinstance(node.get("name"), str):
+        step = node["name"].strip()
+    if device_name and _has_cjk(device_name):
+        picked = device_name
+    elif model and _has_cjk(model):
+        picked = model
+    else:
+        picked = step
+    stripped = _strip_end_words(picked, use)
+    return stripped or "气缸"
+
+
+def cylinder_end_alias(
+    node: Any,
+    executor: Any,
+    end: str,
+    devices: Any = None,
+) -> str:
+    labels = cylinder_end_labels(executor)
+    name = labels.get(end) or CYLINDER_END_DEFAULT.get(end, "")
+    return cylinder_alias_prefix(node, executor, labels, devices) + name + "到位"
+
+
+def _cylinder_source_label(executor: Any) -> str:
+    if isinstance(executor, dict) and isinstance(executor.get("model"), str) and executor["model"].strip():
+        return executor["model"].strip()
+    return "气缸"
+
+
+def _other_end(end: str) -> str:
+    return "retract" if end == "extend" else "extend"
+
+
+def _anchor_end(node: Any, labels: dict[str, str]) -> str:
+    """被关联的那一步代表哪一端。只有一条对得上时用它，否则 A 端。"""
+    if not isinstance(node, dict):
+        return "extend"
+    raw = node.get("detections")
+    hits: list[str] = []
+    if isinstance(raw, list):
+        for item in raw:
+            end = which_cylinder_end(item, labels)
+            if end and end not in hits:
+                hits.append(end)
+    if len(hits) == 1:
+        return hits[0]
+    return "extend"
+
+
+def _find_end_alias(nodes: list[Any], node_id: int, end: str, labels: dict[str, str]) -> str:
+    for node in _nodes_in_component(nodes, node_id):
+        raw = node.get("detections")
+        if not isinstance(raw, list):
+            continue
+        for item in raw:
+            if which_cylinder_end(item, labels) != end:
+                continue
+            alias = item.get("signal_alias") if isinstance(item, dict) else ""
+            if isinstance(alias, str) and alias.strip():
+                return alias.strip()
+    return ""
+
+
+def _is_cylinder_linked(node: Any, ref: Any) -> bool:
+    if not isinstance(node, dict) or node.get("type") != "step":
+        return False
+    for owner in (node, ref):
+        if not isinstance(owner, dict):
+            continue
+        for executor in _typed_executors(owner):
+            if executor.get("type") == "cylinder":
+                return True
+    return False
+
+
+def _is_heater_wait(node: Any, by_id: dict[int, dict[str, Any]]) -> bool:
+    if not isinstance(node, dict):
+        return False
+    if node.get("type") != "decision" and node.get("function") != "status_feedback":
+        return False
+    flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
+    related = _as_int(flow.get("related_action_id"))
+    if related is None or related not in by_id:
+        return False
+    if related == _as_int(node.get("node_id")):
+        return False
+    return any(executor.get("type") == "heater" for executor in _typed_executors(by_id[related]))
+
+
+def heater_display_name(node: Any) -> str:
+    if not isinstance(node, dict):
+        return "加热"
+    name = node.get("name") if isinstance(node.get("name"), str) else ""
+    if name.strip():
+        return name.strip()
+    for executor in _typed_executors(node):
+        if executor.get("type") != "heater":
+            continue
+        model = executor.get("model") if isinstance(executor.get("model"), str) else ""
+        if model.strip():
+            return model.strip()
+    return "加热"
+
+
+def linked_wait_text(nodes: Any, node: Any, devices: Any = None) -> str:
+    """关联步上只读的一行。不新建检测，也不另计点。"""
+    if not isinstance(nodes, list) or not isinstance(node, dict):
+        return ""
+    flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
+    related = _as_int(flow.get("related_action_id"))
+    if related is None:
+        return ""
+    ref = None
+    for item in nodes:
+        if isinstance(item, dict) and _as_int(item.get("node_id")) == related:
+            ref = item
+            break
+    if isinstance(ref, dict) and (
+        node.get("type") == "decision" or node.get("function") == "status_feedback"
+    ):
+        if any(executor.get("type") == "heater" for executor in _typed_executors(ref)):
+            return "等待：" + heater_display_name(ref) + "温度到达"
+    if not _is_cylinder_linked(node, ref):
+        return ""
+    node_id = _as_int(node.get("node_id"))
+    if node_id is None:
+        return ""
+    cylinder = _component_cylinder(nodes, node_id)
+    labels = cylinder_end_labels(cylinder)
+    source = _cylinder_source_label(cylinder)
+    direction = flow.get("action_direction")
+    if direction not in ("same", "reverse"):
+        return "已关联气缸 " + source + "。选择动作方向后，这里显示要等的到位信号。"
+    anchor = _anchor_end(ref, labels)
+    end = _other_end(anchor) if direction == "reverse" else anchor
+    alias = _find_end_alias(nodes, node_id, end, labels)
+    if not alias:
+        alias = cylinder_end_alias(ref or node, cylinder, end, devices)
+    return "等待：" + alias + "（来自气缸 " + source + "）"
+
+
+def ensure_cylinder_end_detection(nodes: Any, node_id: int, end: str, devices: Any = None) -> bool:
+    """勾上某一端检测时调用。这一台已经有对得上的磁性开关就不加第二条。
 
     新的那条写在当前节点上，并带 cylinder_end，方便取消勾选时只删自动加的。
-    返回 True 表示新加了一条。
+    已有别名不改写。返回 True 表示新加了一条。
     """
     if end not in CYLINDER_ENDS or not isinstance(nodes, list):
         return False
@@ -1135,19 +1413,16 @@ def ensure_cylinder_end_detection(nodes: Any, node_id: int, end: str) -> bool:
             break
     if target is None:
         return False
+    cylinder = _component_cylinder(nodes, node_id)
+    labels = cylinder_end_labels(cylinder)
     for node in _nodes_in_component(nodes, node_id):
         raw = node.get("detections")
         if not isinstance(raw, list):
             continue
         for item in raw:
-            if detection_is_cylinder_end(item, end):
+            if detection_is_cylinder_end(item, end, labels):
                 return False
-    cylinder = None
-    for executor in _typed_executors(target):
-        if executor.get("type") == "cylinder":
-            cylinder = executor
-            break
-    alias = cylinder_end_alias(target, cylinder, end)
+    alias = cylinder_end_alias(target, cylinder, end, devices)
     detection = normalize_detection({
         "type": "磁性开关",
         "signal_alias": alias,

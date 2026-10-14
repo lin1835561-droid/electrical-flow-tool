@@ -158,7 +158,7 @@ class BagMachineReadableTest(unittest.TestCase):
             count_executor_io(executor),
             {"di": 0, "do": 1, "hs_di": 0, "hs_do": 1},
         )
-        self.assertEqual(SCHEMA_VERSION, "1.15")
+        self.assertEqual(SCHEMA_VERSION, "1.16")
         self.assertIsNone(executor.get("motion"))
         raw_text = (ROOT / "data" / "nodes.json").read_text(encoding="utf-8")
         self.assertNotIn("duration_ms", raw_text)
@@ -503,7 +503,8 @@ must(keptDet.length === 1 && keptDet[0].signal_alias === "再下降", "hidden de
 must(cylinder.executors.length === 1 && cylinder.detections.length === 1, "keepHiddenList does not empty the node");
 
 rule = ruleOf(Object.assign({}, cylinder, { flow: { related_action_id: 5, action_direction: "reverse", same_position: true } }));
-must(rule.det === true && rule.exec === false && rule.samePosition === false, "reverse shows detection and does not ask position");
+must(rule.det === false && rule.exec === false && rule.samePosition === false, "linked cylinder hides the detection editor");
+must(cylinder.detections.length === 1 && cylinder.detections[0].signal_alias === "再下降", "hiding the editor does not delete stored detections");
 
 const servoSame = {
   type: "step", function: "actuator_output",
@@ -523,7 +524,7 @@ const decision = {
   flow: { related_action_id: null, max_retry_count: 3 }
 };
 rule = ruleOf(decision);
-must(rule.related === false && rule.det === true && rule.retry === true, "decision hides link, keeps detection and retry");
+must(rule.related === true && rule.det === true && rule.retry === true, "decision can link, and keeps detection until it waits on a heater");
 must(rule.duration === false && rule.timeout === true, "decision keeps the alarm limit and does not ask hold time");
 must(rule.alarm === true, "alarm stays on non-structure blocks");
 
@@ -687,7 +688,7 @@ must(commitSrc.indexOf("syncNodeAll") >= 0 && commitSrc.indexOf("debouncedSync")
 class SchemaVersionUpgradeTest(unittest.TestCase):
     def test_editor_export_writes_the_current_version_constant(self):
         text = (ROOT / "static" / "js" / "editor.js").read_text(encoding="utf-8")
-        self.assertIn('const SCHEMA_VERSION = "1.15";', text)
+        self.assertIn('const SCHEMA_VERSION = "1.16";', text)
         self.assertIn("schema_version: SCHEMA_VERSION", text)
         self.assertNotIn('schema_version: project.schema_version', text)
 
@@ -708,11 +709,11 @@ class SchemaVersionUpgradeTest(unittest.TestCase):
                 loaded = load_project_file()
             finally:
                 config.PROJECT_JSON = old
-            self.assertEqual(loaded["schema_version"], "1.15")
+            self.assertEqual(loaded["schema_version"], "1.16")
             self.assertEqual(loaded["project"]["name"], "__t_proj__")
             self.assertEqual(loaded["manual_additions"][0]["name"], "灯")
             saved = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(saved["schema_version"], "1.15")
+            self.assertEqual(saved["schema_version"], "1.16")
             self.assertEqual(saved["project"]["equipment_name"], "__t_eq__")
 
     def test_old_node_keeps_direction_and_branch_lists_every_target(self):

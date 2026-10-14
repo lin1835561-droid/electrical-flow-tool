@@ -7,7 +7,7 @@ let selectedNodeId = null;
 let nextId = 1;            // 前端临时序号（持久化 ID 由后端生成）
 let dragState = null;      // {kind:'create', type} | {kind:'move', nodeId, offsetX, offsetY, moved}
 let zoom = 1;
-let panX = 0;              // phase3-update2-007：画布平移量（逻辑坐标，缩放前）
+let panX = 0;              // 画布平移，屏幕像素。图层是 translate(pan) scale(zoom)，内容位置 = 逻辑坐标 × zoom + pan
 let panY = 0;
 let panState = null;       // 平移拖动中 {startX, startY, panX, panY}
 
@@ -28,7 +28,7 @@ const SNAP = 20;           // 吸附网格步长
 const TYPE_NAMES = { step: "步骤", merge: "汇合", branch: "分支", end: "结束", decision: "判断" };
 const ACTION_NAMES = { on_success: "成功", on_fail: "失败", parallel: "同时" };
 // 导出文件的版本号。不要抄工程文件里的旧号（曾经一直停在 1.6）。
-const SCHEMA_VERSION = "1.15";
+const SCHEMA_VERSION = "1.16";
 
 // ====== 工具函数 ======
 function findNode(id) {
@@ -97,12 +97,16 @@ function assignAutoLayout(list) {
 
 // 客户端坐标 → SVG 内容坐标（考虑平移 + 缩放）
 // 屏幕偏移先减去平移量（CSS 像素），再除以缩放倍率 → 逻辑坐标
+function nextPan(startPan, deltaClient) {
+  return startPan + deltaClient;
+}
+
 function svgPoint(evt) {
   const svg = document.getElementById("main-svg");
   const r = svg.getBoundingClientRect();
   return {
-    x: (evt.clientX - r.left - panX * zoom) / zoom,
-    y: (evt.clientY - r.top - panY * zoom) / zoom
+    x: (evt.clientX - r.left - panX) / zoom,
+    y: (evt.clientY - r.top - panY) / zoom
   };
 }
 
@@ -184,8 +188,8 @@ function computeCanvasHeight() {
   if (!isFinite(minY)) { minY = 0; maxY = NODE_H; }
 
   // 逻辑范围 → 屏幕像素范围（叠加 pan 与 zoom）
-  const top = minY * zoom + panY * zoom;
-  const bottom = maxY * zoom + panY * zoom;
+  const top = minY * zoom + panY;
+  const bottom = maxY * zoom + panY;
   const contentSpan = bottom - top;
 
   // 判定「是否溢出」只看内容本身跨度，不把留白算进去：
@@ -227,10 +231,8 @@ function render() {
   }
 }
 
-// 视图变换：给所有图层统一加 平移+缩放。
-// transform 顺序是 scale 后 translate（从右往左读），
-// 即：逻辑坐标 → 先平移 pan，再按 zoom 缩放 → 屏幕像素。
-// phase3-update2-007：加入平移，实现「流程图长/宽超出视口也能翻看」。
+// 视图变换：translate(pan) scale(zoom)。先缩放再平移，pan 是屏幕像素。
+// 拖动画布时 pan 跟着鼠标加减，内容才跟手。
 function applyZoom() {
   const tf = "translate(" + panX + ", " + panY + ") scale(" + zoom + ")";
   ["grid-layer", "connections-layer", "drag-layer", "nodes-layer", "selection-layer"].forEach(function (id) {
@@ -1462,6 +1464,21 @@ function applyRelatedAction(n, refId) {
     return false;
   }
 
+  if (refExec.type === "heater" && (n.type === "decision" || n.function === "status_feedback")) {
+    const f = ensureFlow(n);
+    f.related_action_id = refId;
+    cardPanelNodeId = null;
+    refreshSignalSections();
+    syncNodeAll(n.node_id);
+    setStatus("已关联加热 #" + refId + "：这一步等待温度到达");
+    showToast("已关联 #" + refId + " " + (ref.name || "") + "。这里只显示等待温度到达，不另占输入点。", "ok");
+    return true;
+  }
+  if (n.type === "decision") {
+    showToast("判断要等温度到达时，请关联到加热。", "error");
+    return false;
+  }
+
   // 先把用户正在卡片里输入的内容收进模型，否则类型判断和下面的赋值都会用到旧值
   syncItemsFromCards("exec", false);
 
@@ -1505,6 +1522,8 @@ function applyRelatedAction(n, refId) {
   tgt.parameters = clonePlain(refExec.parameters);
   if (refExec.io_config) tgt.io_config = clonePlain(refExec.io_config);
   else delete tgt.io_config;
+  if (refExec.spec) tgt.spec = clonePlain(refExec.spec);
+  else delete tgt.spec;
 
   // 4) 强制重建卡片：直接改模型而不重建 DOM 的话，DOM 还是旧值，
   //    下一次 collectExecutors 会把新值又覆盖回去。
@@ -2256,17 +2275,28 @@ const EXECUTOR_TYPE_OPTIONS = [
 ];
 
 const NEW_TYPE_VALUE = "__new_type__";
-const CYLINDER_END_SUFFIX = { extend: "伸出到位", retract: "缩回到位" };
+const CYLINDER_END_DEFAULT = { extend: "伸出", retract: "缩回" };
+const CYLINDER_END_ALIASES = {
+  extend: ["伸出", "下降", "前进", "推出"],
+  retract: ["缩回", "上升", "后退", "收回"]
+};
+const CYLINDER_END_STRIP = [
+  "伸出", "缩回", "上升", "下降", "前进", "后退", "推出", "收回",
+  "打开", "关闭", "夹紧", "松开"
+];
 
 // 选了类型以后，卡片上只留跟这个类型有关的格子。没写的都藏起来，数据仍留在节点上。
 const EXEC_CARD_RULES = {
-  cylinder: { model: "型号", control: true, ends: true },
+  cylinder: { model: "型号", control: true, ends: true, spec: ["end_a_name", "end_b_name"] },
   servo: { model: "驱动器型号", io: true },
   electric_actuator: { model: "型号", spec: ["controller_model", "actuator_mode"], io: true },
   vacuum: { model: "型号", spec: ["vacuum_detect", "vacuum_break"] },
   vfd: { spec: ["power", "speed_mode", "reversible", "fault_signal"] },
   motor: { spec: ["power", "direction_mode", "thermal_relay"] },
-  heater: { spec: ["power", "voltage", "temp_control"] },
+  heater: {
+    spec: ["power", "voltage", "temp_control", "temp_reached"],
+    hint: "控温方式选温控表时，表自己投切固态继电器，不占输出。选 PLC 时占 1 个输出去驱动固态继电器。勾上温度到达信号占 1 个输入。"
+  },
   stepper: { model: "驱动器型号", spec: ["home"], hint: "脉冲和方向各占一个输出，发脉冲的那个是高速输出。" },
   vibrator: { spec: ["power", "speed_adjust"] },
   conveyor: { model: "型号" },
@@ -2658,7 +2688,7 @@ function resolveDetectionRef(detections, ref) {
 function cleanSpec(raw) {
   const r = asPlainDict(raw);
   const out = {};
-  const texts = ["controller_model", "power", "voltage", "type_name"];
+  const texts = ["controller_model", "power", "voltage", "type_name", "end_a_name", "end_b_name"];
   const choices = {
     actuator_mode: ["comm", "pulse", "discrete"],
     speed_mode: ["multi", "analog", "comm"],
@@ -2673,7 +2703,7 @@ function cleanSpec(raw) {
     const text = asStr(r[key]).trim();
     if (choices[key].indexOf(text) >= 0) out[key] = text;
   });
-  ["vacuum_detect", "vacuum_break", "reversible", "fault_signal", "thermal_relay", "home", "speed_adjust"].forEach(function (key) {
+  ["vacuum_detect", "vacuum_break", "reversible", "fault_signal", "thermal_relay", "home", "speed_adjust", "temp_reached"].forEach(function (key) {
     if (r[key] === true) out[key] = true;
   });
   ["custom_di", "custom_do"].forEach(function (key) {
@@ -2938,8 +2968,16 @@ function refreshDirectionOptions(node, direction) {
   if (!dirEl) return false;
   const offer = offersStopDirection(node);
   const showStop = offer || direction === "stop";
+  const cylinder = cylinderForDirection(node);
+  const labels = cylinderEndLabels(cylinder);
+  const anchor = anchorCylinderEnd(node, labels);
+  const sameName = labels[anchor] || CYLINDER_END_DEFAULT.extend;
+  const reverseName = labels[anchor === "extend" ? "retract" : "extend"] || CYLINDER_END_DEFAULT.retract;
   for (let i = 0; i < dirEl.options.length; i++) {
-    if (dirEl.options[i].value === "stop") dirEl.options[i].hidden = !showStop;
+    const opt = dirEl.options[i];
+    if (opt.value === "stop") opt.hidden = !showStop;
+    if (opt.value === "same") opt.textContent = cylinder ? (sameName + "（再次执行）") : "同方向（再次执行）";
+    if (opt.value === "reverse") opt.textContent = cylinder ? (reverseName + "（复位/返回）") : "反方向（复位/返回）";
   }
   return offer;
 }
@@ -2961,7 +2999,9 @@ function panelContext(node) {
     asksPosition: asksPositionQuestion(node),
     asksMotion: asksMotionQuestion(node),
     hasExec: hasExecData(node),
-    hasDetect: hasDetectData(node)
+    hasDetect: hasDetectData(node),
+    cylinderLinked: isCylinderLinkedNode(node),
+    heaterWait: isHeaterWaitNode(node)
   };
 }
 
@@ -2969,7 +3009,7 @@ function panelContext(node) {
 // 伺服点表「藏了就清勾」不在这张表里，那是勾选的例外；动作方向、是否同一位置不要照做。
 // 以后加一块或一种显隐，在这里加一行，不要另写一套 if。
 const PANEL_SECTION_RULES = [
-  { id: "related", preserve: true, show: function (ctx) { return !ctx.structure && !ctx.decision; } },
+  { id: "related", preserve: true, show: function (ctx) { return !ctx.structure; } },
   { id: "direction", preserve: true, show: function (ctx) { return ctx.linked && ctx.step; } },
   { id: "samePosition", preserve: true, show: function (ctx) {
       return ctx.linked && ctx.step && ctx.direction === "same" && ctx.asksPosition;
@@ -2985,6 +3025,7 @@ const PANEL_SECTION_RULES = [
     } },
   { id: "detect", preserve: true, show: function (ctx) {
       if (ctx.structure) return false;
+      if (ctx.heaterWait || ctx.cylinderLinked) return false;
       if (ctx.linked && ctx.step) {
         if (ctx.direction === "stop") return false;
         if (ctx.direction === "reverse") return true;
@@ -3096,6 +3137,7 @@ function refreshSignalSections() {
     showEl(detSection, false);
     showEl(hintEl, false);
     showEl(relSection, false);
+    showEl(el("linked-wait-line"), false);
     cardPanelNodeId = null;
     cardPanelToken = -1;
     refreshMotionSection();
@@ -3124,6 +3166,12 @@ function refreshSignalSections() {
   showEl(fnSection, rule.fn);
   showEl(execSection, rule.exec);
   showEl(detSection, rule.det);
+  const waitEl = el("linked-wait-line");
+  if (waitEl) {
+    const waitText = linkedWaitText(n);
+    waitEl.textContent = waitText;
+    showEl(waitEl, !!waitText);
+  }
   showEl(el("connection-section"), rule.connect);
   // 安全保护这类角色只需要器件与信号类型，不需要信号别名
   if (detSection) detSection.classList.toggle("hide-alias", !!rule.simple);
@@ -3882,6 +3930,9 @@ function buildSpecFields(item) {
   box.appendChild(specCheckRow("调速", "speed_adjust", spec.speed_adjust));
   box.appendChild(specCheckRow("真空检测", "vacuum_detect", spec.vacuum_detect));
   box.appendChild(specCheckRow("破真空阀", "vacuum_break", spec.vacuum_break));
+  box.appendChild(specTextRow("A端名称", "end_a_name", spec.end_a_name, "伸出"));
+  box.appendChild(specTextRow("B端名称", "end_b_name", spec.end_b_name, "缩回"));
+  box.appendChild(specCheckRow("温度到达信号", "temp_reached", spec.temp_reached));
   return box;
 }
 
@@ -3906,39 +3957,136 @@ function cylinderComponentOf(all, node) {
   return list.filter(function (item) { return item && byId[item.node_id] !== undefined && find(item.node_id) === root; });
 }
 
-function detectionIsCylinderEnd(item, end) {
-  if (!item || (end !== "extend" && end !== "retract")) return false;
-  if (item.cylinder_end === end) return true;
+function cylinderEndLabels(executor) {
+  const spec = (executor && executor.spec) || {};
+  return {
+    extend: asStr(spec.end_a_name).trim() || CYLINDER_END_DEFAULT.extend,
+    retract: asStr(spec.end_b_name).trim() || CYLINDER_END_DEFAULT.retract
+  };
+}
+
+function whichCylinderEnd(item, labels) {
+  if (!item) return "";
+  if (item.cylinder_end === "extend" || item.cylinder_end === "retract") return item.cylinder_end;
   const alias = asStr(item.signal_alias).trim();
-  return item.type === "磁性开关" && !!alias && alias.endsWith(CYLINDER_END_SUFFIX[end]);
+  if (item.type !== "磁性开关" || !alias) return "";
+  const use = labels || { extend: CYLINDER_END_DEFAULT.extend, retract: CYLINDER_END_DEFAULT.retract };
+  const ranked = ["extend", "retract"].slice().sort(function (a, b) {
+    return asStr(use[b]).length - asStr(use[a]).length;
+  });
+  for (let i = 0; i < ranked.length; i++) {
+    const label = asStr(use[ranked[i]]).trim();
+    if (label && alias.endsWith(label + "到位")) return ranked[i];
+  }
+  const configured = {};
+  configured[asStr(use.extend).trim()] = true;
+  configured[asStr(use.retract).trim()] = true;
+  const ends = ["extend", "retract"];
+  for (let e = 0; e < ends.length; e++) {
+    const words = CYLINDER_END_ALIASES[ends[e]].slice().sort(function (a, b) { return b.length - a.length; });
+    for (let w = 0; w < words.length; w++) {
+      if (configured[words[w]]) continue;
+      if (alias.endsWith(words[w] + "到位")) return ends[e];
+    }
+  }
+  return "";
+}
+
+function detectionIsCylinderEnd(item, end, labels) {
+  if (end !== "extend" && end !== "retract") return false;
+  return whichCylinderEnd(item, labels) === end;
+}
+
+function componentCylinder(node) {
+  const group = cylinderComponentOf(nodes, node);
+  let chosen = null;
+  for (let i = 0; i < group.length; i++) {
+    const list = group[i].executors || [];
+    for (let j = 0; j < list.length; j++) {
+      if (!list[j] || list[j].type !== "cylinder") continue;
+      chosen = list[j];
+      const spec = list[j].spec || {};
+      if (asStr(spec.end_a_name).trim() || asStr(spec.end_b_name).trim()) return list[j];
+    }
+  }
+  return chosen;
 }
 
 function cylinderEndPresent(node, end) {
+  const labels = cylinderEndLabels(componentCylinder(node));
   const group = cylinderComponentOf(nodes, node);
   for (let i = 0; i < group.length; i++) {
     const dets = group[i].detections || [];
     for (let j = 0; j < dets.length; j++) {
-      if (detectionIsCylinderEnd(dets[j], end)) return true;
+      if (detectionIsCylinderEnd(dets[j], end, labels)) return true;
     }
   }
   return false;
 }
 
+function hasCjk(text) {
+  return /[\u4e00-\u9fff]/.test(text);
+}
+
+function stripEndWords(text, labels) {
+  let out = asStr(text).trim();
+  const words = CYLINDER_END_STRIP.slice();
+  if (labels) {
+    if (labels.extend && words.indexOf(labels.extend) < 0) words.push(labels.extend);
+    if (labels.retract && words.indexOf(labels.retract) < 0) words.push(labels.retract);
+  }
+  words.sort(function (a, b) { return b.length - a.length; });
+  let changed = true;
+  while (changed && out) {
+    changed = false;
+    for (let i = 0; i < words.length; i++) {
+      const word = words[i];
+      if (!word) continue;
+      const suffixes = [word + "到位", word];
+      for (let s = 0; s < suffixes.length; s++) {
+        if (out.length > suffixes[s].length && out.endsWith(suffixes[s])) {
+          out = out.slice(0, out.length - suffixes[s].length).replace(/[\s\-_]+$/, "");
+          changed = true;
+          break;
+        }
+      }
+      if (changed) break;
+    }
+  }
+  return out;
+}
+
+function cylinderAliasPrefix(node, executor, labels) {
+  const ex = executor || {};
+  let deviceName = "";
+  if (typeof deviceById === "function") {
+    const dev = deviceById(ex.device_id);
+    if (dev) deviceName = asStr(dev.name).trim();
+  }
+  const model = asStr(ex.model).trim();
+  const step = asStr(node && node.name).trim();
+  const picked = (deviceName && hasCjk(deviceName)) ? deviceName
+    : ((model && hasCjk(model)) ? model : step);
+  return stripEndWords(picked, labels) || "气缸";
+}
+
+function cylinderEndAlias(node, executor, end) {
+  const labels = cylinderEndLabels(executor);
+  const name = labels[end] || CYLINDER_END_DEFAULT[end] || "";
+  return cylinderAliasPrefix(node, executor, labels) + name + "到位";
+}
+
 function toggleCylinderEnd(node, end, checked) {
   const touched = [];
   if (!node || (end !== "extend" && end !== "retract")) return touched;
+  const cylinder = componentCylinder(node);
+  const labels = cylinderEndLabels(cylinder);
   if (checked) {
     if (cylinderEndPresent(node, end)) return touched;
-    const list = node.executors || [];
-    let cylinder = null;
-    for (let i = 0; i < list.length; i++) {
-      if (list[i] && list[i].type === "cylinder") { cylinder = list[i]; break; }
-    }
-    const base = asStr(node.name).trim() || asStr(cylinder && cylinder.model).trim() || "气缸";
     if (!Array.isArray(node.detections)) node.detections = [];
     node.detections.push(normalizeDetectionItem({
       type: "磁性开关",
-      signal_alias: base + CYLINDER_END_SUFFIX[end],
+      signal_alias: cylinderEndAlias(node, cylinder, end),
       signal_type: "DI常开",
       cylinder_end: end
     }));
@@ -3956,13 +4104,106 @@ function toggleCylinderEnd(node, end, checked) {
   return touched;
 }
 
+function cylinderForDirection(node) {
+  return componentCylinder(node);
+}
+
+function anchorCylinderEnd(node, labels) {
+  const ref = node && node.flow ? findNode(node.flow.related_action_id) : null;
+  const dets = (ref && ref.detections) || [];
+  const hits = [];
+  for (let i = 0; i < dets.length; i++) {
+    const end = whichCylinderEnd(dets[i], labels);
+    if (end && hits.indexOf(end) < 0) hits.push(end);
+  }
+  return hits.length === 1 ? hits[0] : "extend";
+}
+
+function isCylinderLinkedNode(node) {
+  if (!node || node.type !== "step" || !isLinkedNode(node)) return false;
+  if (firstExecType(node) === "cylinder") return true;
+  const ref = findNode(node.flow.related_action_id);
+  return firstExecType(ref) === "cylinder";
+}
+
+function isHeaterWaitNode(node) {
+  if (!node || !isLinkedNode(node)) return false;
+  if (node.type !== "decision" && node.function !== "status_feedback") return false;
+  const ref = findNode(node.flow.related_action_id);
+  return firstExecType(ref) === "heater";
+}
+
+function heaterDisplayName(node) {
+  const name = asStr(node && node.name).trim();
+  if (name) return name;
+  const list = (node && node.executors) || [];
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] && list[i].type === "heater" && asStr(list[i].model).trim()) return asStr(list[i].model).trim();
+  }
+  return "加热";
+}
+
+function cylinderSourceLabel(executor) {
+  const model = asStr(executor && executor.model).trim();
+  if (model) return model;
+  return "气缸";
+}
+
+function findEndAlias(node, end, labels) {
+  const group = cylinderComponentOf(nodes, node);
+  for (let i = 0; i < group.length; i++) {
+    const dets = group[i].detections || [];
+    for (let j = 0; j < dets.length; j++) {
+      if (whichCylinderEnd(dets[j], labels) !== end) continue;
+      const alias = asStr(dets[j].signal_alias).trim();
+      if (alias) return alias;
+    }
+  }
+  return "";
+}
+
+function linkedWaitText(node) {
+  if (!node || !isLinkedNode(node)) return "";
+  const ref = findNode(node.flow.related_action_id);
+  if (isHeaterWaitNode(node)) return "等待：" + heaterDisplayName(ref) + "温度到达";
+  if (!isCylinderLinkedNode(node)) return "";
+  const cylinder = componentCylinder(node) || firstExecOf(ref);
+  const labels = cylinderEndLabels(cylinder);
+  const source = cylinderSourceLabel(cylinder);
+  const direction = node.flow.action_direction;
+  if (direction !== "same" && direction !== "reverse") {
+    return "已关联气缸 " + source + "。选择动作方向后，这里显示要等的到位信号。";
+  }
+  const anchor = anchorCylinderEnd(node, labels);
+  const end = direction === "reverse" ? (anchor === "extend" ? "retract" : "extend") : anchor;
+  const alias = findEndAlias(node, end, labels) || cylinderEndAlias(ref || node, cylinder, end);
+  return "等待：" + alias + "（来自气缸 " + source + "）";
+}
+
+function endDetectCaption(end, labels) {
+  return (labels[end] || CYLINDER_END_DEFAULT[end]) + "检测";
+}
+
+function refreshCylinderEndCaptions(card) {
+  if (!card) return;
+  const labels = {
+    extend: asStr((card.querySelector('[data-spec="end_a_name"]') || {}).value).trim() || CYLINDER_END_DEFAULT.extend,
+    retract: asStr((card.querySelector('[data-spec="end_b_name"]') || {}).value).trim() || CYLINDER_END_DEFAULT.retract
+  };
+  card.querySelectorAll("[data-end-caption]").forEach(function (span) {
+    const end = span.getAttribute("data-end-caption");
+    span.textContent = " " + endDetectCaption(end, labels);
+  });
+}
+
 function buildCylinderEnds(node, item) {
   const box = document.createElement("div");
   box.className = "exec-io-box";
   box.setAttribute("data-role", "cylinder-ends");
+  const labels = cylinderEndLabels(componentCylinder(node) || item);
   const hint = document.createElement("p");
   hint.className = "exec-io-hint";
-  hint.textContent = "勾上就给这一台气缸加一条磁性开关，名字可以改。关联的步骤共用这一条，不会再加一条，输入点也不重复算。";
+  hint.textContent = "勾上就按端名称给这一台加一条磁性开关。已经有「上升到位」「下降到位」这类别名时不再加一条，输入点也不重复算。";
   box.appendChild(hint);
   [["extend", "伸出检测"], ["retract", "缩回检测"]].forEach(function (pair) {
     const lab = document.createElement("label");
@@ -3971,8 +4212,11 @@ function buildCylinderEnds(node, item) {
     inp.type = "checkbox";
     inp.setAttribute("data-field", "cylinder_" + pair[0]);
     inp.checked = cylinderEndPresent(node, pair[0]);
+    const caption = document.createElement("span");
+    caption.setAttribute("data-end-caption", pair[0]);
+    caption.textContent = " " + endDetectCaption(pair[0], labels);
     lab.appendChild(inp);
-    lab.appendChild(document.createTextNode(" " + pair[1]));
+    lab.appendChild(caption);
     box.appendChild(lab);
   });
   return box;
@@ -5062,9 +5306,13 @@ function bindSignalFields() {
     if ((n.function || "other") !== "actuator_output") {
       const f = ensureFlow(n);
       if (f.related_action_id !== null && f.related_action_id !== undefined) {
-        f.related_action_id = null;
-        clearedRel = true;
-        showToast("已经不是「执行动作」，和前面那一步的关联去掉了。", "info");
+        const ref = findNode(f.related_action_id);
+        const keepHeater = firstExecType(ref) === "heater" && (n.type === "decision" || n.function === "status_feedback");
+        if (!keepHeater) {
+          f.related_action_id = null;
+          clearedRel = true;
+          showToast("已经不是「执行动作」，和前面那一步的关联去掉了。", "info");
+        }
       }
     }
     refreshSignalSections();   // 角色变了 → 重算显示哪些录入区 + 刷新 DO/DI 标识
@@ -5098,11 +5346,15 @@ function bindSignalFields() {
         if (sectionVisible("detect", n)) renderDeviceCards("detect");
         if (!target.checked && cylinderEndPresent(n, end)) {
           target.checked = true;
-          setStatus("这一步已经有手填的" + (end === "extend" ? "伸出" : "缩回") + "到位检测，没有再删。要去掉请删除那条反馈。");
+          const labels = cylinderEndLabels(componentCylinder(n));
+          setStatus("这一步已经有手填的" + (labels[end] || "") + "到位检测，没有再删。要去掉请删除那条反馈。");
         }
         debouncedSync(n.node_id);
         touched.forEach(function (id) { if (id !== n.node_id) debouncedSync(id); });
         return;
+      }
+      if (card && target && target.getAttribute && (target.getAttribute("data-spec") === "end_a_name" || target.getAttribute("data-spec") === "end_b_name")) {
+        refreshCylinderEndCaptions(card);
       }
       if (card && target && target.getAttribute && target.getAttribute("data-spec") === "actuator_mode") {
         const box = card.querySelector("[data-io]");
@@ -5411,12 +5663,10 @@ function bindCanvas() {
       updateDragHover(evt);
       return;
     }
-    // phase3-update2-007：平移视野。
-    // 方向按「抓住画布内容拖动」的直觉：鼠标往右拖 → 内容往右跟 → pan 减小，
-    // 所以用「起点pan − 鼠标位移/zoom」。早前写成加号，方向反了（拖下去内容跑得更远）。
+        // 抓住画布拖动：鼠标往右，内容往右。pan 是屏幕像素，位移不再除以 zoom。
     if (panState) {
-      panX = panState.panX - (evt.clientX - panState.startX) / zoom;
-      panY = panState.panY - (evt.clientY - panState.startY) / zoom;
+      panX = nextPan(panState.panX, evt.clientX - panState.startX);
+      panY = nextPan(panState.panY, evt.clientY - panState.startY);
       panState.moved = true;
       updateCanvasSize();
       return;
@@ -5572,11 +5822,10 @@ function bindZoom() {
     const anchorX = evt.clientX - r.left;
     const anchorY = evt.clientY - r.top;
     // 屏幕锚点对应的逻辑坐标（缩放前）
-    const logicalX = (anchorX - panX * oldZoom) / oldZoom;
-    const logicalY = (anchorY - panY * oldZoom) / oldZoom;
-    // 缩放后仍要让同一逻辑坐标落在同一屏幕位置 → 反解新平移量
-    panX = (anchorX - logicalX * zoom) / zoom;
-    panY = (anchorY - logicalY * zoom) / zoom;
+    const logicalX = (anchorX - panX) / oldZoom;
+    const logicalY = (anchorY - panY) / oldZoom;
+    panX = anchorX - logicalX * zoom;
+    panY = anchorY - logicalY * zoom;
 
     updateCanvasSize();
   }, { passive: false });

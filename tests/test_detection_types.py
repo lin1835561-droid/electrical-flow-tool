@@ -206,7 +206,7 @@ class DetectionMigrationTest(unittest.TestCase):
         self.assertEqual(entry["signal_type"], "DI脉冲")
         self.assertNotIn("device_id", entry)
 
-        self.assertEqual(SCHEMA_VERSION, "1.15")
+        self.assertEqual(SCHEMA_VERSION, "1.16")
 
 
 class DetectionIoRegressionTest(unittest.TestCase):
