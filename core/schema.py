@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
-SCHEMA_VERSION = "1.11"
+SCHEMA_VERSION = "1.12"
 
 # v1.10：分支的出线不是二选一，每一条都同时开始。
 PARALLEL_ACTION = "parallel"
@@ -98,6 +98,10 @@ CHECKLIST_IO_TYPES = ("servo", ELECTRIC_ACTUATOR_TYPE)
 # 已关联步骤的动作方向（v1.9）。缺省 None = 还没选（旧数据）。只在 related_action_id 有值时必填。
 ACTION_DIRECTIONS = ("same", "reverse")
 
+# v1.12：伺服这一步怎么走完。只存在 executors[].motion，不进 flow，也不另占 DI/DO。
+MOTION_MODES = ("position", "velocity")
+POSITION_REFS = ("absolute", "relative")
+
 MANUAL_ADDITION_TYPES = ("indicator", "emergency_stop", "button", "speaker", "other")
 PLC_FAMILIES = ("三菱", "西门子", "欧姆龙", "其他")
 
@@ -149,6 +153,8 @@ class Executor:
     control_mode: str = ""  # 气缸等自由字符串；伺服旧数据里常见「脉冲控制」
     # 伺服控制方式 + 勾选 / 电动推杆勾选。空字典 = 未配置（读回来当没有）。
     io_config: dict[str, Any] = field(default_factory=dict)
+    # v1.12：伺服运行方式。None = 还没填（旧文件）。不参与 IO 计数。
+    motion: Optional[dict[str, Any]] = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -389,6 +395,122 @@ def count_executor_io(executor: Any) -> dict[str, int]:
     if "脉冲" in mode:
         return {"di": 0, "do": 1, "hs_di": 0, "hs_do": 1}
     return {"di": 0, "do": 1, "hs_di": 0, "hs_do": 0}
+
+
+def _clean_free_number(value: Any) -> Optional[int | float]:
+    """不限制正负和大小。空、布尔、非数字丢掉。整数保持整数。"""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            return None
+        if value.is_integer():
+            return int(value)
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            num = float(text)
+        except ValueError:
+            return None
+        if num != num or num in (float("inf"), float("-inf")):
+            return None
+        if num.is_integer():
+            return int(num)
+        return num
+    return None
+
+
+def _clean_detection_ref(raw: Any) -> Optional[dict[str, Any]]:
+    """指向本步 detections[] 的一条。序号和别名都留下，方便人改顺序后还能对上。"""
+    if not isinstance(raw, dict):
+        return None
+    index = raw.get("index")
+    if isinstance(index, bool):
+        index_out: Optional[int] = None
+    elif isinstance(index, int) and index >= 0:
+        index_out = index
+    elif isinstance(index, float) and index >= 0 and index.is_integer():
+        index_out = int(index)
+    else:
+        index_out = None
+    alias = raw.get("signal_alias")
+    alias_out = alias.strip() if isinstance(alias, str) else ""
+    if index_out is None and not alias_out:
+        return None
+    return {"index": index_out, "signal_alias": alias_out}
+
+
+def normalize_motion(raw: Any) -> Optional[dict[str, Any]]:
+    """伺服运行方式。什么都没填 → None，调用方不要写入该键。
+
+    旧文件没有 motion。不要补一个假的目标位置或速度。
+    已经填过的数，界面收起时也原样保留。
+    """
+    if not isinstance(raw, dict):
+        return None
+    mode = raw.get("mode") if raw.get("mode") in MOTION_MODES else ""
+    target = _clean_free_number(raw.get("target"))
+    speed = _clean_free_number(raw.get("speed"))
+    if "unit" in raw and isinstance(raw.get("unit"), str):
+        unit = raw["unit"].strip()
+    elif mode == "position" or target is not None:
+        unit = "mm"
+    else:
+        unit = ""
+    position_ref = raw.get("position_ref") if raw.get("position_ref") in POSITION_REFS else None
+    confirm = _clean_detection_ref(raw.get("confirm_detection"))
+    stop = _clean_detection_ref(raw.get("stop_detection"))
+    if (
+        not mode and target is None and speed is None and position_ref is None
+        and confirm is None and stop is None and unit in ("", "mm")
+    ):
+        return None
+    return {
+        "mode": mode,
+        "target": target,
+        "unit": unit,
+        "position_ref": position_ref,
+        "speed": speed,
+        "confirm_detection": confirm,
+        "stop_detection": stop,
+    }
+
+
+def resolve_detection_ref(detections: Any, ref: Any) -> Optional[int]:
+    """在本步 detections[] 里找到被点名的那一条。找不到返回 None。
+
+    别名在本步里只有一条对得上 → 用它（人调整了顺序也还能找到）。
+    别名有多条 → 仍落在原序号上的那条优先，否则用第一条。
+    别名已经没了 → 退回原序号，只要那个位置还有检测。
+    两个都对不上 → None。不要另造一条检测，也不要因此多计一个 DI。
+    """
+    cleaned = _clean_detection_ref(ref)
+    if cleaned is None or not isinstance(detections, list):
+        return None
+    alias = cleaned["signal_alias"]
+    index = cleaned["index"]
+    if alias:
+        matches: list[int] = []
+        for i, item in enumerate(detections):
+            if not isinstance(item, dict):
+                continue
+            name = item.get("signal_alias")
+            if isinstance(name, str) and name.strip() == alias:
+                matches.append(i)
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            if index in matches:
+                return index
+            return matches[0]
+    if isinstance(index, int) and 0 <= index < len(detections) and isinstance(detections[index], dict):
+        return index
+    return None
 
 
 def clean_duration_ms(value: Any) -> Optional[int]:

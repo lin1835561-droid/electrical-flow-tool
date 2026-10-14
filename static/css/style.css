@@ -1184,6 +1184,10 @@ html, body {
   color: var(--text-3);
 }
 
+.motion-warn {
+  color: #c47b2b;
+}
+
 .properties-panel .exec-io-choice {
   display: flex;
   align-items: center;

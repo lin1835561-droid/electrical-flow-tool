@@ -28,7 +28,7 @@ const SNAP = 20;           // 吸附网格步长
 const TYPE_NAMES = { step: "步骤", merge: "汇合", branch: "分支", end: "结束", decision: "判断" };
 const ACTION_NAMES = { on_success: "成功", on_fail: "失败", parallel: "同时" };
 // 导出文件的版本号。不要抄工程文件里的旧号（曾经一直停在 1.6）。
-const SCHEMA_VERSION = "1.11";
+const SCHEMA_VERSION = "1.12";
 
 // ====== 工具函数 ======
 function findNode(id) {
@@ -2324,6 +2324,11 @@ const POSITION_QUESTION_TYPES = {
   electric_actuator: true
 };
 
+// 要填「运行方式」的执行机构。和上面那份一样：加一种类型就加一行。目前只有伺服。
+const MOTION_TYPES = {
+  servo: true
+};
+
 // 纯流程结构节点：只描述流程走向，不承载物理器件
 const STRUCTURE_NODE_TYPES = ["merge", "branch", "end"];
 
@@ -2419,6 +2424,77 @@ function fillSelect(selectEl, options, value) {
 
 // ---------------------------------------------------------------- 节点侧数据规整
 
+function cleanFreeNumber(value) {
+  if (typeof value === "boolean" || value === null || value === undefined) return null;
+  if (typeof value === "number") return isFinite(value) ? value : null;
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (!text) return null;
+    const num = Number(text);
+    return isFinite(num) ? num : null;
+  }
+  return null;
+}
+
+function cleanDetectionRef(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  let index = null;
+  if (typeof raw.index === "number" && isFinite(raw.index) && raw.index >= 0 && Math.floor(raw.index) === raw.index) {
+    index = raw.index;
+  }
+  const alias = typeof raw.signal_alias === "string" ? raw.signal_alias.trim() : "";
+  if (index === null && !alias) return null;
+  return { index: index, signal_alias: alias };
+}
+
+// 与 ensureFlow 同一类：重建执行器时必须把 motion 带上，否则面板一刷新就丢。
+// 什么都没填则返回 null，调用方不写这个键。旧伺服因此保持空运行方式。
+function normalizeMotion(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const mode = raw.mode === "position" || raw.mode === "velocity" ? raw.mode : "";
+  const target = cleanFreeNumber(raw.target);
+  const speed = cleanFreeNumber(raw.speed);
+  let unit = "";
+  if (typeof raw.unit === "string") unit = raw.unit.trim();
+  else if (mode === "position" || target !== null) unit = "mm";
+  const positionRef = raw.position_ref === "absolute" || raw.position_ref === "relative" ? raw.position_ref : null;
+  const confirm = cleanDetectionRef(raw.confirm_detection);
+  const stop = cleanDetectionRef(raw.stop_detection);
+  if (!mode && target === null && speed === null && !positionRef && !confirm && !stop && (unit === "" || unit === "mm")) {
+    return null;
+  }
+  return {
+    mode: mode,
+    target: target,
+    unit: unit,
+    position_ref: positionRef,
+    speed: speed,
+    confirm_detection: confirm,
+    stop_detection: stop
+  };
+}
+
+function resolveDetectionRef(detections, ref) {
+  const cleaned = cleanDetectionRef(ref);
+  if (!cleaned || !Array.isArray(detections)) return null;
+  const alias = cleaned.signal_alias;
+  const index = cleaned.index;
+  if (alias) {
+    const matches = [];
+    for (let i = 0; i < detections.length; i++) {
+      const item = detections[i];
+      const name = item && typeof item.signal_alias === "string" ? item.signal_alias.trim() : "";
+      if (name === alias) matches.push(i);
+    }
+    if (matches.length === 1) return matches[0];
+    if (matches.length > 1) return matches.indexOf(index) >= 0 ? index : matches[0];
+  }
+  if (typeof index === "number" && index >= 0 && index < detections.length && detections[index] && typeof detections[index] === "object") {
+    return index;
+  }
+  return null;
+}
+
 function normalizeExecutorItem(raw) {
   const r = asPlainDict(raw);
   const item = {
@@ -2433,6 +2509,8 @@ function normalizeExecutorItem(raw) {
     const cfg = ExecutorIo.normalizeIoConfig(r.io_config);
     if (cfg) item.io_config = cfg;
   }
+  const motion = normalizeMotion(r.motion);
+  if (motion) item.motion = motion;
   return item;
 }
 
@@ -2508,6 +2586,14 @@ function asksPositionQuestion(node) {
   return false;
 }
 
+function asksMotionQuestion(node) {
+  const list = (node && node.executors) || [];
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] && MOTION_TYPES[list[i].type]) return true;
+  }
+  return false;
+}
+
 function panelContext(node) {
   const flow = (node && node.flow && typeof node.flow === "object") ? node.flow : {};
   const kind = node ? (node.type || "step") : "";
@@ -2523,6 +2609,7 @@ function panelContext(node) {
     direction: direction,
     samePosition: flow.same_position === true ? true : (flow.same_position === false ? false : null),
     asksPosition: asksPositionQuestion(node),
+    asksMotion: asksMotionQuestion(node),
     hasExec: hasExecData(node),
     hasDetect: hasDetectData(node)
   };
@@ -2562,7 +2649,10 @@ const PANEL_SECTION_RULES = [
   { id: "duration", preserve: true, show: function (ctx) { return ctx.step; } },
   { id: "retry", preserve: true, show: function (ctx) { return ctx.decision; } },
   { id: "alarm", preserve: true, show: function (ctx) { return !ctx.structure; } },
-  { id: "structLinkedLine", preserve: true, show: function (ctx) { return ctx.linked && ctx.structure; } }
+  { id: "structLinkedLine", preserve: true, show: function (ctx) { return ctx.linked && ctx.structure; } },
+  // 伺服运行方式。关联步骤会收起执行机构卡片，这一块仍要能填（每一步的位置/速度不一样）。
+  // 收起时不删 executors[].motion。
+  { id: "motion", preserve: true, show: function (ctx) { return !ctx.structure && ctx.asksMotion; } }
 ];
 
 function panelSectionById(id) {
@@ -2591,7 +2681,8 @@ function sectionRuleFor(node) {
     return {
       fn: false, exec: false, det: false, simple: false, structure: false,
       related: false, direction: false, samePosition: false,
-      fail: false, timeout: false, duration: false, retry: false, alarm: false, structLinkedLine: false
+      fail: false, timeout: false, duration: false, retry: false, alarm: false, structLinkedLine: false,
+      motion: false
     };
   }
   return {
@@ -2609,7 +2700,8 @@ function sectionRuleFor(node) {
     duration: sectionVisible("duration", node),
     retry: sectionVisible("retry", node),
     alarm: sectionVisible("alarm", node),
-    structLinkedLine: sectionVisible("structLinkedLine", node)
+    structLinkedLine: sectionVisible("structLinkedLine", node),
+    motion: sectionVisible("motion", node)
   };
 }
 
@@ -2650,6 +2742,7 @@ function refreshSignalSections() {
     showEl(relSection, false);
     cardPanelNodeId = null;
     cardPanelToken = -1;
+    refreshMotionSection();
     return;
   }
 
@@ -2693,6 +2786,7 @@ function refreshSignalSections() {
     cardPanelNodeId = n.node_id;
     cardPanelToken = deviceToken;
   }
+  refreshMotionSection();
 }
 
 // ---------------------------------------------------------------- 卡片构建小工具
@@ -3122,6 +3216,302 @@ function fillIoBox(box, card, item) {
   refreshIoSum(card);
 }
 
+let motionPanelKey = "";
+let motionRendering = false;
+
+function motionCardKey(n) {
+  const parts = [String(n.node_id)];
+  (n.executors || []).forEach(function (ex, i) {
+    if (ex && MOTION_TYPES[ex.type]) parts.push(String(i));
+  });
+  return parts.join(",");
+}
+
+function commitServoMotion(node, index, motion) {
+  if (!node || !sectionVisible("motion", node)) return;
+  if (!Array.isArray(node.executors) || !node.executors[index]) return;
+  const cleaned = normalizeMotion(motion);
+  if (cleaned) node.executors[index].motion = cleaned;
+  else delete node.executors[index].motion;
+  syncNodeAll(node.node_id);
+}
+
+function applyMotionModeVisibility(card, mode) {
+  if (!card) return;
+  const pos = card.querySelector("[data-motion-position]");
+  const vel = card.querySelector("[data-motion-velocity]");
+  if (pos) pos.style.display = mode === "position" ? "block" : "none";
+  if (vel) vel.style.display = mode === "velocity" ? "block" : "none";
+}
+
+function setMotionControl(card, field, value) {
+  const input = card.querySelector('[data-motion-field="' + field + '"]');
+  if (!input || document.activeElement === input) return;
+  if (input.value !== value) input.value = value;
+}
+
+function detectionOptionLabel(det, index) {
+  const alias = det && String(det.signal_alias || "").trim();
+  const kind = det && String(det.type || "").trim();
+  return "反馈 " + (index + 1) + " " + (alias || kind || "未命名");
+}
+
+function fillMotionDetectionSelect(card, field, detections, ref, emptyLabel) {
+  const sel = card.querySelector('[data-motion-field="' + field + '"]');
+  if (!sel || document.activeElement === sel) return;
+  const list = Array.isArray(detections) ? detections : [];
+  const sig = emptyLabel + "|" + list.map(function (d, i) {
+    return i + ":" + ((d && d.signal_alias) || "") + ":" + ((d && d.type) || "");
+  }).join("|");
+  if (sel.getAttribute("data-sig") !== sig) {
+    sel.innerHTML = "";
+    const blank = document.createElement("option");
+    blank.value = "";
+    blank.textContent = emptyLabel;
+    sel.appendChild(blank);
+    list.forEach(function (det, i) {
+      if (!det || typeof det !== "object") return;
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = detectionOptionLabel(det, i);
+      sel.appendChild(opt);
+    });
+    sel.setAttribute("data-sig", sig);
+  }
+  const resolved = resolveDetectionRef(list, ref);
+  const next = resolved === null ? "" : String(resolved);
+  if (sel.value !== next) sel.value = next;
+}
+
+function refStaleText(detections, ref, kind) {
+  if (!cleanDetectionRef(ref)) return "";
+  if (resolveDetectionRef(detections, ref) !== null) return "";
+  if (kind === "stop") {
+    return "原来选的停止信号对不上了。请重选。重选之前，这一步不会算成功，等到超时就报警。";
+  }
+  return "原来选的确认开关对不上了。请重选。重选之前，不能只靠伺服到位就算成功。";
+}
+
+function motionNumberField(labelText, field, index, placeholder) {
+  const wrap = fieldWrap(labelText);
+  const inp = document.createElement("input");
+  inp.type = "number";
+  inp.step = "any";
+  inp.setAttribute("data-motion-field", field);
+  inp.setAttribute("data-motion-index", String(index));
+  inp.placeholder = placeholder || "";
+  wrap.appendChild(inp);
+  return wrap;
+}
+
+function motionTextField(labelText, field, index, placeholder) {
+  const wrap = fieldWrap(labelText);
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.setAttribute("data-motion-field", field);
+  inp.setAttribute("data-motion-index", String(index));
+  inp.placeholder = placeholder || "";
+  wrap.appendChild(inp);
+  return wrap;
+}
+
+function motionSelect(field, index, options) {
+  const sel = document.createElement("select");
+  sel.setAttribute("data-motion-field", field);
+  sel.setAttribute("data-motion-index", String(index));
+  fillSelect(sel, options, "");
+  return sel;
+}
+
+function buildMotionCard(n, index) {
+  const card = document.createElement("div");
+  card.className = "exec-io-box";
+  card.setAttribute("data-motion-card", "1");
+  card.setAttribute("data-motion-index", String(index));
+  const servoCount = (n.executors || []).filter(function (ex) { return ex && ex.type === "servo"; }).length;
+  if (servoCount > 1) {
+    const title = document.createElement("div");
+    title.className = "exec-io-title";
+    title.textContent = "动作 " + (index + 1);
+    card.appendChild(title);
+  }
+
+  const modeWrap = fieldWrap("运行方式");
+  modeWrap.appendChild(motionSelect("mode", index, [
+    ["", "请选择"],
+    ["position", "走位置"],
+    ["velocity", "走速度"]
+  ]));
+  card.appendChild(modeWrap);
+
+  const pos = document.createElement("div");
+  pos.setAttribute("data-motion-position", "1");
+  pos.appendChild(motionNumberField("目标位置", "target", index, "填数字，正负都可以"));
+  pos.appendChild(motionTextField("单位", "unit", index, "mm"));
+  const refWrap = fieldWrap("绝对 / 相对");
+  refWrap.appendChild(motionSelect("position_ref", index, [
+    ["", "请选择"],
+    ["absolute", "绝对位置"],
+    ["relative", "相对位置"]
+  ]));
+  pos.appendChild(refWrap);
+  const confirmWrap = fieldWrap("到位确认开关（可选）");
+  confirmWrap.appendChild(motionSelect("confirm_detection", index, []));
+  pos.appendChild(confirmWrap);
+  const confirmHint = document.createElement("p");
+  confirmHint.className = "exec-io-hint";
+  confirmHint.textContent = "不选：伺服自己报到位，这一步就成功。选了：伺服到位，并且这个开关也亮，才成功。只到一边不算成功，等到超时走失败（报警）。用来抓住丢步或撞上。";
+  pos.appendChild(confirmHint);
+  const confirmWarn = document.createElement("p");
+  confirmWarn.className = "exec-io-hint motion-warn";
+  confirmWarn.setAttribute("data-motion-warn", "confirm");
+  pos.appendChild(confirmWarn);
+  card.appendChild(pos);
+
+  const vel = document.createElement("div");
+  vel.setAttribute("data-motion-velocity", "1");
+  vel.appendChild(motionNumberField("速度", "speed", index, "填数字，单位以后再定"));
+  const stopWrap = fieldWrap("停止信号");
+  stopWrap.appendChild(motionSelect("stop_detection", index, []));
+  vel.appendChild(stopWrap);
+  const stopHint = document.createElement("p");
+  stopHint.className = "exec-io-hint";
+  stopHint.textContent = "这个信号一亮，伺服停下，这一步成功。信号一直不来，到超时就报警。";
+  vel.appendChild(stopHint);
+  const stopWarn = document.createElement("p");
+  stopWarn.className = "exec-io-hint motion-warn";
+  stopWarn.setAttribute("data-motion-warn", "stop");
+  vel.appendChild(stopWarn);
+  card.appendChild(vel);
+
+  const empty = document.createElement("p");
+  empty.className = "exec-io-hint";
+  empty.setAttribute("data-motion-empty", "1");
+  card.appendChild(empty);
+  return card;
+}
+
+function refreshMotionCards(n) {
+  const list = el("motion-list");
+  if (!list || !n) return;
+  list.querySelectorAll("[data-motion-card]").forEach(function (card) {
+    const index = Number(card.getAttribute("data-motion-index"));
+    const ex = (n.executors || [])[index] || {};
+    const motion = normalizeMotion(ex.motion) || {
+      mode: "", target: null, unit: "", position_ref: null, speed: null,
+      confirm_detection: null, stop_detection: null
+    };
+    setMotionControl(card, "mode", motion.mode || "");
+    setMotionControl(card, "target", motion.target === null || motion.target === undefined ? "" : String(motion.target));
+    setMotionControl(card, "unit", motion.unit || "");
+    setMotionControl(card, "position_ref", motion.position_ref || "");
+    setMotionControl(card, "speed", motion.speed === null || motion.speed === undefined ? "" : String(motion.speed));
+    fillMotionDetectionSelect(card, "confirm_detection", n.detections, motion.confirm_detection, "不选，伺服到位就算完成");
+    fillMotionDetectionSelect(card, "stop_detection", n.detections, motion.stop_detection, "请选择停止信号");
+    applyMotionModeVisibility(card, motion.mode);
+    [["confirm", motion.confirm_detection], ["stop", motion.stop_detection]].forEach(function (pair) {
+      const warn = card.querySelector('[data-motion-warn="' + pair[0] + '"]');
+      if (!warn) return;
+      warn.textContent = refStaleText(n.detections, pair[1], pair[0]);
+      showEl(warn, !!warn.textContent);
+    });
+    const empty = card.querySelector("[data-motion-empty]");
+    if (empty) {
+      const hasDet = (n.detections || []).some(function (d) {
+        return d && (d.signal_alias || d.type || d.signal_type);
+      });
+      empty.textContent = hasDet ? "" : "这一步还没有检测。确认开关和停止信号都从本步已有的检测里选，选中也不另占输入点。";
+      showEl(empty, !hasDet);
+    }
+  });
+}
+
+function refreshMotionSection() {
+  const section = el("motion-section");
+  if (!section) return;
+  const n = findNode(selectedNodeId);
+  const show = !!(n && sectionVisible("motion", n));
+  showEl(section, show);
+  if (!show || !n) {
+    motionPanelKey = "";
+    return;
+  }
+  const hint = el("motion-role-hint");
+  if (hint) {
+    const wrong = (n.function || "other") !== "actuator_output";
+    hint.textContent = "这一步有伺服，但信号角色不是「执行动作」。建议改成「执行动作」，后面写程序才按输出去做。不改也可以，已经填的运行方式会留着。";
+    showEl(hint, wrong);
+  }
+  const list = el("motion-list");
+  if (!list) return;
+  const key = motionCardKey(n);
+  if (motionPanelKey !== key) {
+    motionRendering = true;
+    try {
+      list.innerHTML = "";
+      (n.executors || []).forEach(function (ex, i) {
+        if (ex && ex.type === "servo") list.appendChild(buildMotionCard(n, i));
+      });
+      motionPanelKey = key;
+    } finally {
+      motionRendering = false;
+    }
+  }
+  refreshMotionCards(n);
+}
+
+function onMotionField(evt) {
+  if (motionRendering) return;
+  const target = evt.target;
+  if (!target || !target.getAttribute || target.isConnected === false) return;
+  const field = target.getAttribute("data-motion-field");
+  if (!field) return;
+  const n = findNode(selectedNodeId);
+  if (!n || !sectionVisible("motion", n)) return;
+  const index = Number(target.getAttribute("data-motion-index"));
+  const ex = (n.executors || [])[index];
+  if (!ex) return;
+  const motion = normalizeMotion(ex.motion) || {
+    mode: "", target: null, unit: "", position_ref: null, speed: null,
+    confirm_detection: null, stop_detection: null
+  };
+  if (field === "mode") {
+    motion.mode = target.value === "position" || target.value === "velocity" ? target.value : "";
+    if (motion.mode === "position" && !String(motion.unit || "").trim()) motion.unit = "mm";
+  } else if (field === "target" || field === "speed") {
+    const parsed = cleanFreeNumber(target.value);
+    if (target.value.trim() !== "" && parsed === null) return;
+    motion[field] = parsed;
+  } else if (field === "unit") {
+    motion.unit = target.value.trim();
+  } else if (field === "position_ref") {
+    motion.position_ref = target.value === "absolute" || target.value === "relative" ? target.value : null;
+  } else if (field === "confirm_detection" || field === "stop_detection") {
+    if (target.value === "") {
+      motion[field] = null;
+    } else {
+      const di = Number(target.value);
+      const det = (n.detections || [])[di];
+      if (!det) return;
+      motion[field] = {
+        index: di,
+        signal_alias: det.signal_alias ? String(det.signal_alias).trim() : ""
+      };
+    }
+  } else {
+    return;
+  }
+  commitServoMotion(n, index, motion);
+  const card = target.closest ? target.closest("[data-motion-card]") : null;
+  if (field === "mode") {
+    applyMotionModeVisibility(card, motion.mode);
+    if (motion.mode === "position") {
+      const unitInput = card ? card.querySelector('[data-motion-field="unit"]') : null;
+      if (unitInput && !unitInput.value) unitInput.value = motion.unit || "mm";
+    }
+  }
+}
+
 function buildExecCard(item, index) {
   const card = document.createElement("div");
   card.className = "dev-card";
@@ -3270,7 +3660,16 @@ function currentDetectTypeOfCard(card, fallback) {
   return asStr(sel.value);
 }
 
+// 运行方式不在动作卡片的 DOM 里。从卡片重读时把内存里的 motion 带回，避免被空表单冲掉。
+function carryMotion(item, prior) {
+  const motion = normalizeMotion(prior && prior.motion);
+  if (motion) item.motion = motion;
+  else delete item.motion;
+  return item;
+}
+
 // DOM → executors[]。prev 用于「引用已失效」时保留原镜像值。
+// 列表还没画出来时这里会得到 []。调用方必须先确认卡片正对着当前节点，禁止用这个空数组覆盖。
 function collectExecutors(prev) {
   const listEl = cardListEl("exec");
   if (!listEl) return [];
@@ -3283,25 +3682,25 @@ function collectExecutors(prev) {
     const dev = ref ? deviceById(ref) : null;
     if (dev) {
       // 引用器件库 → 型号等按器件库重新解析。勾选是流程侧的点，留在本节点上。
-      out.push(attachIo(card, prior[i], {
+      out.push(carryMotion(attachIo(card, prior[i], {
         device_id: ref,
         type: dev.type,
         model: dev.model,
         parameters: clonePlain(dev.parameters),
         control_mode: dev.control_mode
-      }));
+      }), prior[i]));
     } else if (ref) {
       const base = normalizeExecutorItem(prior[i] || {});
       base.device_id = ref;
-      out.push(attachIo(card, prior[i], base));
+      out.push(carryMotion(attachIo(card, prior[i], base), prior[i]));
     } else {
-      out.push(attachIo(card, prior[i], {
+      out.push(carryMotion(attachIo(card, prior[i], {
         device_id: "",
         type: currentExecTypeOfCard(card, prior[i] ? prior[i].type : ""),
         model: cardFieldValue(card, "model").trim(),
         parameters: collectParams(card.querySelector('[data-params="1"]')),
         control_mode: cardFieldValue(card, "control_mode")
-      }));
+      }), prior[i]));
     }
   }
   return out;
@@ -3359,6 +3758,7 @@ function syncItemsFromCards(kind, doSync) {
     n.executors = keepHiddenList(true, collectExecutors(n.executors || []), n.executors);
   } else {
     n.detections = keepHiddenList(true, collectDetections(n.detections || []), n.detections);
+    if (sectionVisible("motion", n)) refreshMotionCards(n);
   }
   if (doSync !== false) debouncedSync(n.node_id);
 }
@@ -3417,6 +3817,7 @@ function onCardTypeChanged(kind, card) {
   } else {
     n.detections = collectDetections(n.detections || []);
   }
+  if (kind === "exec") refreshMotionSection();
   debouncedSync(n.node_id);
 }
 
@@ -4014,6 +4415,12 @@ function bindSignalFields() {
   if (addExec) addExec.addEventListener("click", function (evt) { evt.preventDefault(); onAddCard("exec"); });
   const addDet = el("btn-add-detection");
   if (addDet) addDet.addEventListener("click", function (evt) { evt.preventDefault(); onAddCard("detect"); });
+
+  const motionList = el("motion-list");
+  if (motionList) {
+    motionList.addEventListener("input", onMotionField);
+    motionList.addEventListener("change", onMotionField);
+  }
 }
 
 // 器件库面板：列表同样用事件委托

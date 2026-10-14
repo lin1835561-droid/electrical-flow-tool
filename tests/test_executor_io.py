@@ -22,6 +22,8 @@ from core.schema import (  # noqa: E402
     count_linked_executor_io,
     inherits_linked_detection,
     normalize_io_config,
+    normalize_motion,
+    resolve_detection_ref,
 )
 
 
@@ -156,9 +158,11 @@ class BagMachineReadableTest(unittest.TestCase):
             count_executor_io(executor),
             {"di": 0, "do": 1, "hs_di": 0, "hs_do": 1},
         )
-        self.assertEqual(SCHEMA_VERSION, "1.11")
+        self.assertEqual(SCHEMA_VERSION, "1.12")
+        self.assertIsNone(executor.get("motion"))
         raw_text = (ROOT / "data" / "nodes.json").read_text(encoding="utf-8")
         self.assertNotIn("duration_ms", raw_text)
+        self.assertNotIn("motion", raw_text)
         self.assertTrue(all(node["flow"].get("duration_ms") is None for node in normalized))
 
         # 气缸/阀按连通分量：N5/N10/N18 一台，N6/N22 一台，N16 一台。两两配对会得到 4 个 DO。
@@ -192,10 +196,12 @@ class BagMachineReadableTest(unittest.TestCase):
         self.assertEqual(linked["hs_do"], 1)
 
 
-def _step(node_id, exec_type, related=None, io=None, function="actuator_output", control_mode="", detections=None, name="", direction=None, same_position=None):
+def _step(node_id, exec_type, related=None, io=None, function="actuator_output", control_mode="", detections=None, name="", direction=None, same_position=None, motion=None):
     executor = {"type": exec_type, "control_mode": control_mode, "parameters": {}}
     if io is not None:
         executor["io_config"] = io
+    if motion is not None:
+        executor["motion"] = motion
     flow = {"related_action_id": related}
     if direction is not None:
         flow["action_direction"] = direction
@@ -472,7 +478,7 @@ function ruleOf(node) { return context.sectionRuleFor(node); }
 function must(cond, label) {
   if (!cond) { console.error(label); process.exit(1); }
 }
-["direction", "samePosition", "exec", "detect", "function", "fail", "timeout", "duration"].forEach(function (id) {
+["direction", "samePosition", "exec", "detect", "function", "fail", "timeout", "duration", "motion"].forEach(function (id) {
   const row = context.panelSectionById(id);
   must(row && row.preserve === true, id + " must preserve data when hidden");
 });
@@ -486,6 +492,7 @@ const cylinder = {
 };
 let rule = ruleOf(cylinder);
 must(rule.fn === false && rule.exec === false && rule.det === false, "same cylinder hides role, executor, detection");
+must(rule.motion === false, "cylinder does not ask how the servo runs");
 must(rule.direction === true && rule.samePosition === false && rule.related === true, "same cylinder shows direction");
 must(rule.fail === true && rule.timeout === true && rule.alarm === true && rule.duration === true, "linked step keeps fail, timeout, alarm, duration");
 
@@ -577,6 +584,66 @@ must(held.flow.duration_ms === 2000 && context.sectionRuleFor(held).duration ===
 const decisionHeld = { type: "decision", flow: { duration_ms: 500, timeout_ms: 5000 } };
 context.ensureFlow(decisionHeld);
 must(decisionHeld.flow.duration_ms === 500 && context.sectionRuleFor(decisionHeld).duration === false, "decision keeps a stored hold time");
+
+const oldServo = context.normalizeExecutorItem({ type: "servo", control_mode: "脉冲控制" });
+must(!oldServo.motion && oldServo.control_mode === "脉冲控制", "old servo loads with empty motion");
+const filled = context.normalizeExecutorItem({
+  type: "servo",
+  model: "X",
+  motion: {
+    mode: "position", target: -3.5, unit: "mm", position_ref: "relative",
+    confirm_detection: { index: 1, signal_alias: "到位" }
+  }
+});
+must(filled.model === "X" && filled.motion.target === -3.5 && filled.motion.position_ref === "relative", "normalizer keeps the position");
+must(filled.motion.confirm_detection.index === 1 && filled.motion.confirm_detection.signal_alias === "到位", "switch ref is kept");
+must(context.normalizeMotion({}) === null && context.normalizeMotion({ unit: "mm" }) === null, "blank motion is not stored");
+must(context.normalizeMotion({ mode: "velocity", speed: 0, stop_detection: { index: 0, signal_alias: "停" } }).speed === 0, "zero speed is a real value");
+
+const dets = [{ signal_alias: "别的" }, { signal_alias: "到位" }];
+must(context.resolveDetectionRef(dets, { index: 0, signal_alias: "到位" }) === 1, "alias follows the switch after reorder");
+must(context.resolveDetectionRef([{ signal_alias: "新名字" }], { index: 0, signal_alias: "旧名字" }) === 0, "lost alias falls back to index");
+must(context.resolveDetectionRef([], { index: 3, signal_alias: "没了" }) === null, "broken ref does not invent a detection");
+must(context.resolveDetectionRef([{ signal_alias: "到位" }, { signal_alias: "到位" }], { index: 1, signal_alias: "到位" }) === 1, "duplicate alias keeps the original index");
+
+const motionStep = {
+  type: "step", function: "other",
+  executors: [{ type: "servo", control_mode: "脉冲控制" }],
+  detections: [{ type: "光电", signal_type: "DI常开", signal_alias: "到位" }],
+  flow: {}
+};
+rule = ruleOf(motionStep);
+must(rule.motion === true && rule.exec === true, "servo step shows motion");
+const pushrod = {
+  type: "step", function: "actuator_output",
+  executors: [{ type: "electric_actuator" }],
+  detections: [], flow: {}
+};
+must(ruleOf(pushrod).motion === false, "pushrod does not ask motion");
+
+const linkedMotion = {
+  type: "step", function: "actuator_output",
+  executors: [{ type: "servo", motion: { mode: "velocity", speed: 20, unit: "", position_ref: null, target: null, confirm_detection: null, stop_detection: { index: 0, signal_alias: "停" } } }],
+  detections: [{ signal_alias: "停", type: "光电", signal_type: "DI常开" }],
+  flow: { related_action_id: 1, action_direction: "same", same_position: true }
+};
+rule = ruleOf(linkedMotion);
+must(rule.motion === true && rule.exec === false && rule.det === false, "linked servo still shows motion while the executor card is hidden");
+must(linkedMotion.executors[0].motion.speed === 20, "showing the section does not rewrite motion");
+const hiddenCopy = context.keepHiddenList(false, [], linkedMotion.executors);
+must(hiddenCopy[0].motion.stop_detection.signal_alias === "停", "empty executor DOM does not drop motion");
+
+const parked = {
+  type: "merge",
+  executors: [{ type: "servo", motion: { mode: "position", target: 8, unit: "mm", position_ref: "absolute" } }],
+  detections: [], flow: {}
+};
+must(context.sectionRuleFor(parked).motion === false, "structure hides motion");
+context.ensureFlow(parked);
+must(parked.executors[0].motion.target === 8, "ensureFlow does not drop executor motion");
+must(context.normalizeExecutorItem(parked.executors[0]).motion.target === 8, "normalizer keeps hidden motion");
+const commitSrc = context.commitServoMotion.toString();
+must(commitSrc.indexOf("syncNodeAll") >= 0 && commitSrc.indexOf("debouncedSync") < 0, "motion save writes the whole node");
 """
         result = subprocess.run(
             ["node", "-e", script],
@@ -591,7 +658,7 @@ must(decisionHeld.flow.duration_ms === 500 && context.sectionRuleFor(decisionHel
 class SchemaVersionUpgradeTest(unittest.TestCase):
     def test_editor_export_writes_the_current_version_constant(self):
         text = (ROOT / "static" / "js" / "editor.js").read_text(encoding="utf-8")
-        self.assertIn('const SCHEMA_VERSION = "1.11";', text)
+        self.assertIn('const SCHEMA_VERSION = "1.12";', text)
         self.assertIn("schema_version: SCHEMA_VERSION", text)
         self.assertNotIn('schema_version: project.schema_version', text)
 
@@ -612,11 +679,11 @@ class SchemaVersionUpgradeTest(unittest.TestCase):
                 loaded = load_project_file()
             finally:
                 config.PROJECT_JSON = old
-            self.assertEqual(loaded["schema_version"], "1.11")
+            self.assertEqual(loaded["schema_version"], "1.12")
             self.assertEqual(loaded["project"]["name"], "__t_proj__")
             self.assertEqual(loaded["manual_additions"][0]["name"], "灯")
             saved = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(saved["schema_version"], "1.11")
+            self.assertEqual(saved["schema_version"], "1.12")
             self.assertEqual(saved["project"]["equipment_name"], "__t_eq__")
 
     def test_old_node_keeps_direction_and_branch_lists_every_target(self):
@@ -758,6 +825,13 @@ class SchemaVersionUpgradeTest(unittest.TestCase):
         linked = count_linked_executor_io(nodes)
         self.assertEqual(linked["di"], 12)
         self.assertEqual(linked["do"], 6)
+        servo = by_id[24]["executors"][0]
+        self.assertEqual(servo["type"], "servo")
+        self.assertIsNone(servo.get("motion"))
+        self.assertTrue(servo["io_config"]["do_pulse"])
+        self.assertTrue(servo["io_config"]["di_home"])
+        self.assertEqual(count_executor_io(servo)["di"], 4)
+        self.assertEqual(count_executor_io(servo)["do"], 3)
 
     def test_plain_name_sync_does_not_carry_flow(self):
         text = (ROOT / "static" / "js" / "editor.js").read_text(encoding="utf-8")
@@ -768,6 +842,125 @@ class SchemaVersionUpgradeTest(unittest.TestCase):
         self.assertIn("flow: n.flow", flow_sync)
         all_sync = text.split("function syncNodeAll", 1)[1].split("function selectNode", 1)[0]
         self.assertIn("flow: n.flow", all_sync)
+
+    def test_motion_save_uses_full_node_sync(self):
+        text = (ROOT / "static" / "js" / "editor.js").read_text(encoding="utf-8")
+        body = text.split("function commitServoMotion", 1)[1].split("\nfunction ", 1)[0]
+        self.assertIn("syncNodeAll", body)
+        self.assertNotIn("debouncedSync", body)
+        self.assertNotIn("debouncedFlowSync", body)
+
+
+class ServoMotionTest(unittest.TestCase):
+    def test_old_executor_omits_empty_motion(self):
+        cleaned = _clean_executor({"type": "servo", "control_mode": "脉冲控制"})
+        self.assertNotIn("motion", cleaned)
+        self.assertIsNone(normalize_motion(None))
+        self.assertIsNone(normalize_motion({}))
+        self.assertIsNone(normalize_motion({"unit": "mm"}))
+        self.assertEqual(
+            count_executor_io(cleaned),
+            {"di": 0, "do": 1, "hs_di": 0, "hs_do": 1},
+        )
+
+    def test_position_and_velocity_round_trip_without_extra_io(self):
+        position = _clean_executor({
+            "type": "servo",
+            "control_mode": "脉冲控制",
+            "io_config": _PULSE_FULL,
+            "motion": {
+                "mode": "position",
+                "target": -12.5,
+                "position_ref": "relative",
+                "confirm_detection": {"index": 0, "signal_alias": "到位"},
+            },
+        })
+        self.assertEqual(position["motion"]["target"], -12.5)
+        self.assertEqual(position["motion"]["unit"], "mm")
+        self.assertEqual(position["motion"]["position_ref"], "relative")
+        self.assertIsNone(position["motion"]["speed"])
+        self.assertEqual(position["motion"]["confirm_detection"]["signal_alias"], "到位")
+        self.assertIsNone(position["motion"]["stop_detection"])
+        self.assertEqual(count_executor_io(position), {"di": 3, "do": 3, "hs_di": 0, "hs_do": 1})
+
+        velocity = _clean_executor({
+            "type": "servo",
+            "io_config": _PULSE_FULL,
+            "motion": {
+                "mode": "velocity",
+                "speed": 0,
+                "stop_detection": {"index": 0, "signal_alias": "停"},
+                "target": 80,
+            },
+        })
+        self.assertEqual(velocity["motion"]["speed"], 0)
+        self.assertEqual(velocity["motion"]["target"], 80)
+        self.assertEqual(velocity["motion"]["mode"], "velocity")
+        self.assertEqual(count_executor_io(velocity)["do"], 3)
+
+    def test_switch_ref_follows_alias_then_index(self):
+        dets = [_det("别的"), _det("到位")]
+        self.assertEqual(resolve_detection_ref(dets, {"index": 0, "signal_alias": "到位"}), 1)
+        self.assertEqual(resolve_detection_ref([_det("新名字")], {"index": 0, "signal_alias": "旧名字"}), 0)
+        self.assertIsNone(resolve_detection_ref([], {"index": 3, "signal_alias": "没了"}))
+        dup = [_det("到位"), _det("到位")]
+        self.assertEqual(resolve_detection_ref(dup, {"index": 1, "signal_alias": "到位"}), 1)
+        self.assertEqual(resolve_detection_ref(dup, {"index": 9, "signal_alias": "到位"}), 0)
+
+    def test_confirm_and_stop_are_not_extra_points_and_links_stay(self):
+        confirm = {
+            "mode": "position",
+            "target": 100,
+            "unit": "mm",
+            "position_ref": "absolute",
+            "confirm_detection": {"index": 0, "signal_alias": "接袋位"},
+        }
+        stop = {
+            "mode": "velocity",
+            "speed": 40,
+            "stop_detection": {"index": 0, "signal_alias": "接袋位"},
+        }
+        nodes = [
+            _step(1, "servo", name="送袋", io=_PULSE_FULL, detections=[_det("接袋位")], motion=confirm),
+            _step(2, "servo", related=1, name="再送", direction="same", same_position=True, io=_PULSE_FULL, detections=[_det("接袋位")], motion=stop),
+        ]
+        before = json.loads(json.dumps(nodes))
+        got = count_linked_executor_io(nodes)
+        self.assertEqual(got, {"devices": 1, "di": 4, "do": 3, "hs_di": 0, "hs_do": 1, "cylinder_valve_do": 0})
+        self.assertEqual(nodes, before)
+        self.assertTrue(inherits_linked_detection(nodes[1]))
+        self.assertEqual(nodes[1]["flow"]["action_direction"], "same")
+        self.assertTrue(nodes[1]["flow"]["same_position"])
+
+        alone = [_step(1, "servo", name="送袋", io=_PULSE_FULL, detections=[_det("到位")], motion=confirm)]
+        self.assertEqual(count_linked_executor_io(alone)["di"], 4)
+        normalized = _normalize_node(alone[0])
+        self.assertEqual(normalized["executors"][0]["motion"]["target"], 100)
+        self.assertEqual(normalized["executor"]["motion"]["mode"], "position")
+        self.assertEqual(count_linked_executor_io([normalized])["di"], 4)
+        self.assertEqual(count_linked_executor_io([normalized])["do"], 3)
+
+    def test_loaded_node_keeps_direction_when_motion_is_empty(self):
+        step = _normalize_node({
+            "node_id": 10,
+            "name": "伺服回位",
+            "type": "step",
+            "function": "actuator_output",
+            "executors": [{"type": "servo", "control_mode": "脉冲控制", "model": "保留"}],
+            "detections": [_det("原点")],
+            "flow": {
+                "related_action_id": 5,
+                "action_direction": "reverse",
+                "timeout_ms": 8000,
+                "duration_ms": 2000,
+            },
+        })
+        self.assertNotIn("motion", step["executors"][0])
+        self.assertEqual(step["executors"][0]["model"], "保留")
+        self.assertEqual(step["flow"]["action_direction"], "reverse")
+        self.assertEqual(step["flow"]["duration_ms"], 2000)
+        self.assertEqual(step["detections"][0]["signal_alias"], "原点")
+        self.assertFalse(inherits_linked_detection(step))
 
 
 if __name__ == "__main__":
