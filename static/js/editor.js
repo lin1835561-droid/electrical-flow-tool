@@ -28,7 +28,7 @@ const SNAP = 20;           // 吸附网格步长
 const TYPE_NAMES = { step: "步骤", merge: "汇合", branch: "分支", end: "结束", decision: "判断" };
 const ACTION_NAMES = { on_success: "成功", on_fail: "失败", parallel: "同时" };
 // 导出文件的版本号。不要抄工程文件里的旧号（曾经一直停在 1.6）。
-const SCHEMA_VERSION = "1.13";
+const SCHEMA_VERSION = "1.14";
 
 // ====== 工具函数 ======
 function findNode(id) {
@@ -1121,7 +1121,9 @@ function ensureFlow(n) {
   const f = (n.flow && typeof n.flow === "object") ? n.flow : {};
   n.flow = {
     entry_condition: typeof f.entry_condition === "string" ? f.entry_condition : "",
-    entry_devices: Array.isArray(f.entry_devices) ? f.entry_devices : [],
+    entry_devices: Array.isArray(f.entry_devices)
+      ? f.entry_devices.filter(function (item) { return item && typeof item === "object"; }).map(normalizeEntryDeviceItem)
+      : [],
     on_success_next_step: (f.on_success_next_step === undefined) ? null : f.on_success_next_step,
     on_fail_action: FAIL_ACTIONS.indexOf(f.on_fail_action) >= 0 ? f.on_fail_action : "alarm_stop",
     on_fail_next_step: (f.on_fail_next_step === undefined) ? null : f.on_fail_next_step,
@@ -1837,12 +1839,16 @@ function inlineExecHasContent(e) {
 }
 
 function inlineDetectHasContent(d) {
-  return !!(
+  if (
     String((d && d.type) || "").trim() ||
     String((d && d.part_model) || "").trim() ||
     String((d && d.signal_alias) || "").trim() ||
     String((d && d.signal_type) || "").trim()
-  );
+  ) return true;
+  for (let i = 0; i < DETECTION_DETAIL_FIELDS.length; i++) {
+    if (String((d && d[DETECTION_DETAIL_FIELDS[i]]) || "").trim()) return true;
+  }
+  return false;
 }
 
 // 节点里的内联器件（没有 device_id 的）→ BOM 行
@@ -1873,6 +1879,8 @@ function bomRowsFromInline(node) {
     const specs = [];
     if (d.signal_alias) specs.push("别名:" + d.signal_alias);
     if (d.signal_type) specs.push("信号:" + d.signal_type);
+    const detailText = detectionDetailText(d);
+    if (detailText) specs.push(detailText);
     out.push({
       group: "inline",
       name: label + " · 反馈" + (i + 1),
@@ -2229,9 +2237,6 @@ const EXECUTOR_TYPE_OPTIONS = [
   ["valve", "阀"],
   ["indicator", "指示灯"],
   ["emergency_stop", "急停"],
-  ["温控表", "温控表"],
-  ["气压表", "气压表"],
-  ["光电传感器", "光电传感器"],
   ["其他", "其他（自定义）"]
 ];
 
@@ -2240,10 +2245,57 @@ const DETECTION_TYPE_OPTIONS = [
   ["磁性开关", "磁性开关"],
   ["光电传感器", "光电传感器"],
   ["接近开关", "接近开关"],
-  ["压力开关", "压力开关"],
-  ["温度传感器", "温度传感器"],
+  ["压力", "压力 / 真空"],
+  ["温度", "温度"],
+  ["称重", "称重"],
+  ["料位", "料位"],
+  ["编码器", "编码器"],
   ["其他", "其他（自定义）"]
 ];
+
+// 与 core/schema.py 的 DETECTION_DETAIL_KEYS / 迁移表同一份。输出默认 NPN，不单列字段。
+const DETECTION_DETAIL_FIELDS = [
+  "measured_object", "photo_method", "detect_distance", "sensor_size",
+  "pressure_sign", "pressure_form", "range_text", "temp_sensor_kind",
+  "sensor_count", "weigh_readout", "level_method", "pulses_per_rev"
+];
+
+const DETECTION_FIELDS_BY_TYPE = {
+  "光电传感器": ["measured_object", "photo_method", "detect_distance"],
+  "接近开关": ["measured_object", "detect_distance", "sensor_size"],
+  "磁性开关": ["measured_object"],
+  "压力": ["measured_object", "pressure_sign", "pressure_form", "range_text"],
+  "温度": ["measured_object", "temp_sensor_kind"],
+  "称重": ["measured_object", "range_text", "sensor_count", "weigh_readout"],
+  "料位": ["measured_object", "level_method"],
+  "编码器": ["measured_object", "pulses_per_rev"]
+};
+
+const DETECTION_TYPE_MIGRATION = {
+  "压力开关": { type: "压力", defaults: { pressure_form: "开关" } },
+  "气压表": { type: "压力", defaults: { pressure_form: "带显示的表", pressure_sign: "正压" } },
+  "真空表": { type: "压力", defaults: { pressure_form: "带显示的表", pressure_sign: "负压" } },
+  "压力表": { type: "压力", defaults: { pressure_form: "带显示的表" } },
+  "温度传感器": { type: "温度", defaults: {} },
+  "温控表": { type: "温度", defaults: {} }
+};
+
+const SENSOR_EXECUTOR_TYPES = { "温控表": true, "气压表": true, "光电传感器": true };
+
+const DETECTION_DETAIL_LABELS = {
+  measured_object: "被测物",
+  photo_method: "检测方式",
+  detect_distance: "检测距离",
+  sensor_size: "尺寸",
+  pressure_sign: "正压/负压",
+  pressure_form: "形式",
+  range_text: "量程",
+  temp_sensor_kind: "传感器种类",
+  sensor_count: "传感器数量",
+  weigh_readout: "读出方式",
+  level_method: "检测方式",
+  pulses_per_rev: "每圈脉冲数"
+};
 
 const CONTROL_MODE_OPTIONS = [
   ["", "（不适用）"],
@@ -2262,6 +2314,68 @@ const DETECTION_SIGNAL_TYPE_OPTIONS = [
   ["DI脉冲", "DI 脉冲"],
   ["其他", "其他"]
 ];
+
+const PHOTO_METHOD_OPTIONS = [
+  ["", "（未选择）"],
+  ["对射", "对射"],
+  ["漫反射", "漫反射"],
+  ["反射板", "反射板"],
+  ["背景抑制", "背景抑制"],
+  ["其他", "其他"]
+];
+
+const PRESSURE_SIGN_OPTIONS = [
+  ["", "（未选择）"],
+  ["正压", "正压"],
+  ["负压", "负压"]
+];
+
+const PRESSURE_FORM_OPTIONS = [
+  ["", "（未选择）"],
+  ["开关", "开关"],
+  ["带显示的表", "带显示的表"]
+];
+
+const TEMP_KIND_OPTIONS = [
+  ["", "（未选择）"],
+  ["K", "K"],
+  ["J", "J"],
+  ["T", "T"],
+  ["E", "E"],
+  ["S", "S"],
+  ["PT100", "PT100"],
+  ["PT1000", "PT1000"],
+  ["其他", "其他"]
+];
+
+const LEVEL_METHOD_OPTIONS = [
+  ["", "（未选择）"],
+  ["阻旋", "阻旋"],
+  ["电容", "电容"],
+  ["音叉", "音叉"],
+  ["其他", "其他"]
+];
+
+const WEIGH_READOUT_OPTIONS = [
+  ["", "（未选择）"],
+  ["仪表", "仪表"],
+  ["模块", "模块"]
+];
+
+const DETECTION_FIELD_SPEC = {
+  measured_object: { label: "被测物", placeholder: "如 编织袋 / 大米 / 气缸活塞" },
+  photo_method: { label: "检测方式", options: PHOTO_METHOD_OPTIONS },
+  detect_distance: { label: "检测距离", placeholder: "如 100mm" },
+  sensor_size: { label: "尺寸", placeholder: "如 M8 / M12 / M18" },
+  pressure_sign: { label: "正压/负压", options: PRESSURE_SIGN_OPTIONS },
+  pressure_form: { label: "形式", options: PRESSURE_FORM_OPTIONS },
+  range_text: { label: "量程", placeholder: "如 0~1MPa / 0~50kg" },
+  temp_sensor_kind: { label: "传感器种类", options: TEMP_KIND_OPTIONS },
+  sensor_count: { label: "传感器数量", placeholder: "如 4" },
+  weigh_readout: { label: "读出方式", options: WEIGH_READOUT_OPTIONS },
+  level_method: { label: "检测方式", options: LEVEL_METHOD_OPTIONS },
+  pulses_per_rev: { label: "每圈脉冲数", placeholder: "如 1000" }
+};
 
 const DEVICE_CATEGORY_OPTIONS = [
   ["field", "现场器件"],
@@ -2525,15 +2639,127 @@ function normalizeExecutorItem(raw) {
   return item;
 }
 
-function normalizeDetectionItem(raw) {
+function detectionDetailKeys(type) {
+  return DETECTION_FIELDS_BY_TYPE[type] || ["measured_object"];
+}
+
+function detectionDetailText(d) {
+  const keys = detectionDetailKeys(d && d.type);
+  const parts = [];
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    const val = asStr(d && d[key]).trim();
+    if (val) parts.push((DETECTION_DETAIL_LABELS[key] || key) + ":" + val);
+  }
+  return parts.join(", ");
+}
+
+function migrateDetectionRecord(raw) {
   const r = asPlainDict(raw);
-  return {
+  const oldType = asStr(r.type).trim();
+  const rule = DETECTION_TYPE_MIGRATION[oldType];
+  const details = {};
+  for (let i = 0; i < DETECTION_DETAIL_FIELDS.length; i++) {
+    const key = DETECTION_DETAIL_FIELDS[i];
+    details[key] = asStr(r[key]).trim();
+  }
+  if (!rule) return { type: oldType, details: details };
+  const defaults = rule.defaults || {};
+  Object.keys(defaults).forEach(function (key) {
+    if (!details[key]) details[key] = defaults[key];
+  });
+  return { type: rule.type, details: details };
+}
+
+function cleanLegacyExecutor(raw) {
+  const r = asPlainDict(raw);
+  const out = {};
+  const params = asPlainDict(r.parameters);
+  if (Object.keys(params).length) out.parameters = params;
+  if (asStr(r.model).trim()) out.model = asStr(r.model).trim();
+  if (asStr(r.control_mode).trim()) out.control_mode = asStr(r.control_mode).trim();
+  if (r.io_config && typeof r.io_config === "object" && !Array.isArray(r.io_config) && Object.keys(r.io_config).length) {
+    out.io_config = r.io_config;
+  }
+  if (r.motion && typeof r.motion === "object" && !Array.isArray(r.motion) && Object.keys(r.motion).length) {
+    out.motion = r.motion;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+function detectionFromExecutor(raw) {
+  const r = asPlainDict(raw);
+  const part = asStr(r.part_model).trim();
+  const model = asStr(r.model).trim();
+  const det = {
     device_id: asStr(r.device_id),
-    type: asStr(r.type),
-    part_model: asStr(r.part_model),
+    type: asStr(r.type).trim(),
+    part_model: part || model,
     signal_alias: asStr(r.signal_alias),
     signal_type: asStr(r.signal_type)
   };
+  for (let i = 0; i < DETECTION_DETAIL_FIELDS.length; i++) {
+    const key = DETECTION_DETAIL_FIELDS[i];
+    if (Object.prototype.hasOwnProperty.call(r, key)) det[key] = r[key];
+  }
+  const legacy = {};
+  if (model && part && model !== part) legacy.model = model;
+  const params = asPlainDict(r.parameters);
+  if (Object.keys(params).length) legacy.parameters = params;
+  if (asStr(r.control_mode).trim()) legacy.control_mode = asStr(r.control_mode).trim();
+  if (r.io_config && typeof r.io_config === "object" && !Array.isArray(r.io_config) && Object.keys(r.io_config).length) {
+    legacy.io_config = r.io_config;
+  }
+  if (r.motion && typeof r.motion === "object" && !Array.isArray(r.motion) && Object.keys(r.motion).length) {
+    legacy.motion = r.motion;
+  }
+  const prior = cleanLegacyExecutor(r.legacy_executor);
+  if (prior) {
+    Object.keys(prior).forEach(function (key) {
+      if (legacy[key] === undefined) legacy[key] = prior[key];
+    });
+  }
+  if (Object.keys(legacy).length) det.legacy_executor = legacy;
+  return det;
+}
+
+function splitSensorExecutors(executors) {
+  const kept = [];
+  const moved = [];
+  (Array.isArray(executors) ? executors : []).forEach(function (raw) {
+    if (!raw || typeof raw !== "object") return;
+    const type = asStr(raw.type).trim();
+    if (SENSOR_EXECUTOR_TYPES[type]) moved.push(detectionFromExecutor(raw));
+    else kept.push(raw);
+  });
+  return { kept: kept, moved: moved };
+}
+
+function normalizeDetectionItem(raw) {
+  const r = asPlainDict(raw);
+  const migrated = migrateDetectionRecord(r);
+  const keep = {};
+  detectionDetailKeys(migrated.type).forEach(function (key) { keep[key] = true; });
+  const item = {
+    device_id: asStr(r.device_id).trim(),
+    type: migrated.type,
+    part_model: asStr(r.part_model).trim(),
+    signal_alias: asStr(r.signal_alias).trim(),
+    signal_type: asStr(r.signal_type).trim()
+  };
+  for (let i = 0; i < DETECTION_DETAIL_FIELDS.length; i++) {
+    const key = DETECTION_DETAIL_FIELDS[i];
+    item[key] = keep[key] ? migrated.details[key] : "";
+  }
+  const legacy = cleanLegacyExecutor(r.legacy_executor);
+  if (legacy) item.legacy_executor = legacy;
+  return item;
+}
+
+function normalizeEntryDeviceItem(raw) {
+  const item = normalizeDetectionItem(raw);
+  delete item.device_id;
+  return item;
 }
 
 // 旧结构（单个 executor / detection 对象）→ 单元素数组；空对象 → 空数组
@@ -2545,17 +2771,19 @@ function legacyItemToArray(raw, normalizer, hasContent) {
 // 后端节点 → 前端模型（executors/detections 为准，旧字段仅作兜底）
 function normalizeNodeItems(n) {
   const src = n || {};
-  const execs = Array.isArray(src.executors)
-    ? src.executors.filter(function (x) { return x && typeof x === "object"; }).map(normalizeExecutorItem)
-    : legacyItemToArray(src.executor, normalizeExecutorItem, function (x) {
-        return !!(asStr(x.type) || asStr(x.model) || asStr(x.control_mode) || Object.keys(asPlainDict(x.parameters)).length);
+  const rawExecs = Array.isArray(src.executors)
+    ? src.executors.filter(function (x) { return x && typeof x === "object"; })
+    : legacyItemToArray(src.executor, function (x) { return x; }, function (x) {
+        return !!(asStr(x.type) || asStr(x.model) || asStr(x.part_model) || asStr(x.control_mode) || asStr(x.signal_alias) || Object.keys(asPlainDict(x.parameters)).length);
       });
-
-  const dets = Array.isArray(src.detections)
-    ? src.detections.filter(function (x) { return x && typeof x === "object"; }).map(normalizeDetectionItem)
-    : legacyItemToArray(src.detection, normalizeDetectionItem, function (x) {
+  const rawDets = Array.isArray(src.detections)
+    ? src.detections.filter(function (x) { return x && typeof x === "object"; })
+    : legacyItemToArray(src.detection, function (x) { return x; }, function (x) {
         return !!(asStr(x.type) || asStr(x.part_model) || asStr(x.signal_alias) || asStr(x.signal_type));
       });
+  const split = splitSensorExecutors(rawExecs);
+  const execs = split.kept.map(normalizeExecutorItem);
+  const dets = rawDets.concat(split.moved).map(normalizeDetectionItem);
 
   return {
     node_id: (src.node_id !== undefined && src.node_id !== null) ? src.node_id : src.id,
@@ -2863,7 +3091,7 @@ function selectField(labelText, field, options, value, role) {
 
 // 类型下拉 + 「＋」登记按钮；登记过的名称会插到「其他（自定义）」之前
 function typeField(kind, options, rawType, storeKey) {
-  const wrap = fieldWrap(kind === "exec" ? "类型" : "检测方式", "type");
+  const wrap = fieldWrap("类型", "type");
   const row = document.createElement("div");
   row.className = "type-row";
 
@@ -2879,7 +3107,7 @@ function typeField(kind, options, rawType, storeKey) {
   btn.type = "button";
   btn.className = "btn-register-type";
   btn.setAttribute("data-register", kind);
-  btn.title = "把「自定义" + (kind === "exec" ? "类型" : "检测方式") + "」框里的名称登记为常驻候选";
+  btn.title = "把「自定义类型」框里的名称登记为常驻候选";
   btn.textContent = "＋";
 
   row.appendChild(sel);
@@ -2890,11 +3118,11 @@ function typeField(kind, options, rawType, storeKey) {
 
 // 自定义类型的自由文本框：初始只在需要时显示
 function customTypeField(kind, rawType, show) {
-  const wrap = fieldWrap(kind === "exec" ? "自定义类型" : "自定义检测方式", "custom");
+  const wrap = fieldWrap("自定义类型", "custom");
   const inp = document.createElement("input");
   inp.type = "text";
   inp.setAttribute("data-field", "type_custom");
-  inp.placeholder = kind === "exec" ? "输入器件类型名称" : "输入检测方式名称";
+  inp.placeholder = kind === "exec" ? "输入器件类型名称" : "输入检测类型名称";
   inp.value = rawType || "";
   wrap.appendChild(inp);
   wrap.style.display = show ? "block" : "none";
@@ -3549,7 +3777,42 @@ function buildDetectCard(item, index) {
   card.appendChild(textField("型号", "part_model", item.part_model, "如 SZY5-S1-A"));
   card.appendChild(textField("信号别名", "signal_alias", item.signal_alias, "如 DS-B-下降", "alias"));
   card.appendChild(selectField("信号类型", "signal_type", DETECTION_SIGNAL_TYPE_OPTIONS, item.signal_type));
+  DETECTION_DETAIL_FIELDS.forEach(function (key) {
+    card.appendChild(detectionDetailField(key, item));
+  });
+  applyDetectionDetails(card, currentDetectTypeOfCard(card, item.type));
   return card;
+}
+
+function detectionDetailField(key, item) {
+  const spec = DETECTION_FIELD_SPEC[key] || { label: key };
+  const wrap = spec.options
+    ? selectField(spec.label, key, spec.options, item ? item[key] : "")
+    : textField(spec.label, key, item ? item[key] : "", spec.placeholder || "");
+  wrap.setAttribute("data-detail", key);
+  return wrap;
+}
+
+function applyDetectionDetails(card, type) {
+  if (!card) return;
+  const show = {};
+  detectionDetailKeys(type).forEach(function (key) { show[key] = true; });
+  const rows = card.querySelectorAll("[data-detail]");
+  for (let i = 0; i < rows.length; i++) {
+    const key = rows[i].getAttribute("data-detail");
+    rows[i].style.display = show[key] ? "" : "none";
+  }
+}
+
+function detailBagFromCard(card, prior) {
+  const bag = {};
+  for (let i = 0; i < DETECTION_DETAIL_FIELDS.length; i++) {
+    const key = DETECTION_DETAIL_FIELDS[i];
+    const input = card ? card.querySelector('[data-field="' + key + '"]') : null;
+    bag[key] = input ? asStr(input.value).trim() : asStr(prior && prior[key]).trim();
+  }
+  if (prior && prior.legacy_executor) bag.legacy_executor = prior.legacy_executor;
+  return bag;
 }
 
 // ---------------------------------------------------------------- 卡片列表渲染 / 收集
@@ -3668,26 +3931,29 @@ function collectDetections(prev) {
     const card = cards[i];
     const ref = cardFieldValue(card, "device_id");
     const dev = ref ? deviceById(ref) : null;
+    const priorItem = prior[i] || {};
+    const details = detailBagFromCard(card, priorItem);
     if (dev) {
-      out.push({
+      out.push(normalizeDetectionItem(Object.assign({}, details, {
         device_id: ref,
         type: dev.type,
         part_model: dev.model,
         signal_alias: dev.signal_alias,
-        signal_type: dev.signal_type
-      });
+        signal_type: dev.signal_type,
+        legacy_executor: priorItem.legacy_executor
+      })));
     } else if (ref) {
-      const base = normalizeDetectionItem(prior[i] || {});
-      base.device_id = ref;
+      const base = normalizeDetectionItem(Object.assign({}, priorItem, details, { device_id: ref }));
       out.push(base);
     } else {
-      out.push({
+      out.push(normalizeDetectionItem(Object.assign({}, details, {
         device_id: "",
-        type: currentDetectTypeOfCard(card, prior[i] ? prior[i].type : ""),
+        type: currentDetectTypeOfCard(card, priorItem.type),
         part_model: cardFieldValue(card, "part_model").trim(),
         signal_alias: cardFieldValue(card, "signal_alias").trim(),
-        signal_type: cardFieldValue(card, "signal_type")
-      });
+        signal_type: cardFieldValue(card, "signal_type"),
+        legacy_executor: priorItem.legacy_executor
+      })));
     }
   }
   return out;
@@ -3766,6 +4032,7 @@ function onCardTypeChanged(kind, card) {
       syncExecModeRow(card);
     }
   } else {
+    applyDetectionDetails(card, currentDetectTypeOfCard(card, ""));
     n.detections = collectDetections(n.detections || []);
   }
   if (kind === "exec") refreshMotionSection();
@@ -3876,7 +4143,7 @@ function registerCustomType(kind, card) {
   const storeKey = kind === "exec" ? STORE_KEY_EXEC_TYPES : STORE_KEY_DETECT_TYPES;
   const name = custom ? asStr(custom.value).trim() : "";
   if (!name) {
-    setStatus("请先在「自定义" + (kind === "exec" ? "类型" : "检测方式") + "」框里输入名称，再点 ＋ 登记");
+    setStatus("请先在「自定义类型」框里输入名称，再点 ＋ 登记");
     return;
   }
 

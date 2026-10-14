@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
-SCHEMA_VERSION = "1.13"
+SCHEMA_VERSION = "1.14"
 
 # v1.10：分支的出线不是二选一，每一条都同时开始。
 PARALLEL_ACTION = "parallel"
@@ -87,6 +87,57 @@ IO_CONFIG_BOOLS = (
 ELECTRIC_ACTUATOR_TYPE = "electric_actuator"
 CONTROL_MODES = ("单电控", "双电控")
 DETECTION_SIGNAL_TYPES = ("DI常开", "DI常闭", "AI模拟量", "DI脉冲")
+
+# 检测类型（v1.14）。下拉候选，不参与白名单校验。
+# 压力覆盖压力开关和气压表/真空表；温度覆盖温度传感器和温控表。
+# 输出管型默认 NPN，不在每条检测上再存 NPN/PNP。
+DETECTION_TYPES = (
+    "磁性开关", "光电传感器", "接近开关", "压力", "温度",
+    "称重", "料位", "编码器", "其他",
+)
+PHOTO_METHODS = ("对射", "漫反射", "反射板", "背景抑制", "其他")
+PRESSURE_SIGNS = ("正压", "负压")
+PRESSURE_FORMS = ("开关", "带显示的表")
+TEMP_SENSOR_KINDS = ("K", "J", "T", "E", "S", "PT100", "PT1000", "其他")
+LEVEL_METHODS = ("阻旋", "电容", "音叉", "其他")
+WEIGH_READOUTS = ("仪表", "模块")
+# 全部可选，空字符串 = 没填。与类型无关的键仍写出空串，避免刷新时丢键。
+DETECTION_DETAIL_KEYS = (
+    "measured_object",   # 被测物，每种类型都有
+    "photo_method",      # 光电：对射 / 漫反射 / 反射板 / 背景抑制 / 其他
+    "detect_distance",   # 光电、接近开关
+    "sensor_size",       # 接近开关尺寸，如 M8 / M12 / M18
+    "pressure_sign",     # 正压 / 负压
+    "pressure_form",     # 开关 / 带显示的表
+    "range_text",        # 压力、称重的量程
+    "temp_sensor_kind",  # 热电偶 / 热电阻种类
+    "sensor_count",      # 称重传感器数量
+    "weigh_readout",     # 仪表 / 模块
+    "level_method",      # 料位：阻旋 / 电容 / 音叉 / 其他
+    "pulses_per_rev",    # 编码器每圈脉冲数
+)
+DETECTION_FIELDS_BY_TYPE = {
+    "光电传感器": ("measured_object", "photo_method", "detect_distance"),
+    "接近开关": ("measured_object", "detect_distance", "sensor_size"),
+    "磁性开关": ("measured_object",),
+    "压力": ("measured_object", "pressure_sign", "pressure_form", "range_text"),
+    "温度": ("measured_object", "temp_sensor_kind"),
+    "称重": ("measured_object", "range_text", "sensor_count", "weigh_readout"),
+    "料位": ("measured_object", "level_method"),
+    "编码器": ("measured_object", "pulses_per_rev"),
+}
+# 旧类型 → (新类型, 仅在目标键为空时补上的默认值)。不要覆盖已经填过的值。
+DETECTION_TYPE_MIGRATION = {
+    "压力开关": ("压力", {"pressure_form": "开关"}),
+    "气压表": ("压力", {"pressure_form": "带显示的表", "pressure_sign": "正压"}),
+    "真空表": ("压力", {"pressure_form": "带显示的表", "pressure_sign": "负压"}),
+    "压力表": ("压力", {"pressure_form": "带显示的表"}),
+    "温度传感器": ("温度", {}),
+    "温控表": ("温度", {}),
+}
+# 这三种以前混在执行器下拉里。读入时改挂到 detections[]，执行器里删掉。
+SENSOR_EXECUTOR_TYPES = ("温控表", "气压表", "光电传感器")
+
 FAIL_ACTIONS = ("alarm_stop", "alarm_pause", "retry", "ignore", "rollback")
 
 # v1.8：任何执行机构都能用 flow.related_action_id 连成同一台设备，不再按类型开白名单。
@@ -167,13 +218,29 @@ class Executor:
 
 @dataclass
 class Detection:
-    """检测元件（一个反馈回路）。device_id 语义同 Executor。"""
+    """检测元件（一个反馈回路）。device_id 语义同 Executor。
+
+    v1.14 起按类型多一组可选字段（见 DETECTION_DETAIL_KEYS）。空字符串表示没填。
+    开关量输出默认 NPN，不在这里存 NPN/PNP。
+    """
 
     device_id: str = ""
     type: str = ""
     part_model: str = ""
     signal_alias: str = ""
     signal_type: str = ""
+    measured_object: str = ""
+    photo_method: str = ""
+    detect_distance: str = ""
+    sensor_size: str = ""
+    pressure_sign: str = ""
+    pressure_form: str = ""
+    range_text: str = ""
+    temp_sensor_kind: str = ""
+    sensor_count: str = ""
+    weigh_readout: str = ""
+    level_method: str = ""
+    pulses_per_rev: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -186,14 +253,27 @@ class EntryDevice:
     描述「进入该节点之前必须满足的条件」所对应的器件，如温控表（温度到达）、
     气压表（气压到达）、光电开关（袋库检测有袋）。
 
-    字段集与 Detection 完全一致，便于下游 Agent 复用同一套解析 / IO 推导逻辑；
+    字段集与 Detection 一致（不含 device_id），便于下游 Agent 复用同一套解析。
     语义上**恒为输入侧**（DI / AI）—— 条件即「等信号到来」，不存在 DO。
+    v1.14 的类型与按类型字段同样落在这里。界面已不再编辑本列表，读入时原样保留并做类型迁移。
     """
 
     type: str = ""
     part_model: str = ""
     signal_alias: str = ""
     signal_type: str = ""
+    measured_object: str = ""
+    photo_method: str = ""
+    detect_distance: str = ""
+    sensor_size: str = ""
+    pressure_sign: str = ""
+    pressure_form: str = ""
+    range_text: str = ""
+    temp_sensor_kind: str = ""
+    sensor_count: str = ""
+    weigh_readout: str = ""
+    level_method: str = ""
+    pulses_per_rev: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -726,6 +806,157 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
     return total
 
 
+def _detail_text(value: Any) -> str:
+    """检测附加字段：字符串去空白；数字写成数字的文本；其余当没填。"""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, bool) or value is None:
+        return ""
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            return ""
+        if value.is_integer():
+            return str(int(value))
+        return str(value)
+    return ""
+
+
+def _migrate_detection_type(raw: dict[str, Any]) -> tuple[str, dict[str, str]]:
+    """旧类型改成 v1.14 的类型。默认值只补空键，不覆盖已填内容。"""
+    old = raw.get("type") if isinstance(raw.get("type"), str) else ""
+    old = old.strip()
+    details = {key: _detail_text(raw.get(key)) for key in DETECTION_DETAIL_KEYS}
+    mapped = DETECTION_TYPE_MIGRATION.get(old)
+    if mapped is None:
+        return old, details
+    canonical, defaults = mapped
+    for key, value in defaults.items():
+        if not details.get(key):
+            details[key] = value
+    return canonical, details
+
+
+def _clean_legacy_executor(raw: Any) -> Optional[dict[str, Any]]:
+    """执行器上放不下检测字段的残留。空的不写。"""
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, Any] = {}
+    params = raw.get("parameters")
+    if isinstance(params, dict) and params:
+        out["parameters"] = dict(params)
+    model = raw.get("model")
+    if isinstance(model, str) and model.strip():
+        out["model"] = model.strip()
+    mode = raw.get("control_mode")
+    if isinstance(mode, str) and mode.strip():
+        out["control_mode"] = mode.strip()
+    io_config = raw.get("io_config")
+    if isinstance(io_config, dict) and io_config:
+        out["io_config"] = dict(io_config)
+    motion = raw.get("motion")
+    if isinstance(motion, dict) and motion:
+        out["motion"] = dict(motion)
+    return out or None
+
+
+def detection_from_executor(raw: Any) -> dict[str, Any]:
+    """把误放在执行器里的温控表 / 气压表 / 光电传感器收成一条检测。不丢型号和信号。"""
+    source = raw if isinstance(raw, dict) else {}
+    part = source.get("part_model") if isinstance(source.get("part_model"), str) else ""
+    model = source.get("model") if isinstance(source.get("model"), str) else ""
+    part = part.strip()
+    model = model.strip()
+    det: dict[str, Any] = {
+        "device_id": source.get("device_id") if isinstance(source.get("device_id"), str) else "",
+        "type": source.get("type") if isinstance(source.get("type"), str) else "",
+        "part_model": part or model,
+        "signal_alias": source.get("signal_alias") if isinstance(source.get("signal_alias"), str) else "",
+        "signal_type": source.get("signal_type") if isinstance(source.get("signal_type"), str) else "",
+    }
+    for key in DETECTION_DETAIL_KEYS:
+        if key in source:
+            det[key] = source.get(key)
+    legacy: dict[str, Any] = {}
+    if model and part and model != part:
+        legacy["model"] = model
+    params = source.get("parameters")
+    if isinstance(params, dict) and params:
+        legacy["parameters"] = dict(params)
+    mode = source.get("control_mode")
+    if isinstance(mode, str) and mode.strip():
+        legacy["control_mode"] = mode.strip()
+    io_config = source.get("io_config")
+    if isinstance(io_config, dict) and io_config:
+        legacy["io_config"] = dict(io_config)
+    motion = source.get("motion")
+    if isinstance(motion, dict) and motion:
+        legacy["motion"] = dict(motion)
+    prior = _clean_legacy_executor(source.get("legacy_executor"))
+    if prior:
+        for key, value in prior.items():
+            legacy.setdefault(key, value)
+    if legacy:
+        det["legacy_executor"] = legacy
+    return det
+
+
+def split_sensor_executors(executors: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """传感器类执行器挪到检测列表。其它执行器原样留在原列表（尚未做字段清洗）。"""
+    kept: list[dict[str, Any]] = []
+    moved: list[dict[str, Any]] = []
+    if not isinstance(executors, list):
+        return kept, moved
+    for item in executors:
+        if not isinstance(item, dict):
+            continue
+        type_ = item.get("type") if isinstance(item.get("type"), str) else ""
+        if type_.strip() in SENSOR_EXECUTOR_TYPES:
+            moved.append(detection_from_executor(item))
+        else:
+            kept.append(item)
+    return kept, moved
+
+
+def normalize_detection(raw: Any, *, include_device_id: bool = True) -> dict[str, Any]:
+    """检测条目收成稳定键集，并完成 v1.14 类型迁移。
+
+    与当前类型无关的附加字段写成空串，不把压力量程留在光电上。
+    已经填过的适用字段保留。legacy_executor 仅在非空时保留。
+    """
+    source = raw if isinstance(raw, dict) else {}
+    type_, details = _migrate_detection_type(source)
+    applicable = DETECTION_FIELDS_BY_TYPE.get(type_, ("measured_object",))
+    out: dict[str, Any] = {}
+    if include_device_id:
+        device_id = source.get("device_id")
+        if isinstance(device_id, str):
+            out["device_id"] = device_id.strip()
+        elif device_id is None:
+            out["device_id"] = ""
+        else:
+            out["device_id"] = str(device_id)
+    part = source.get("part_model")
+    alias = source.get("signal_alias")
+    signal = source.get("signal_type")
+    out["type"] = type_
+    out["part_model"] = part.strip() if isinstance(part, str) else ""
+    out["signal_alias"] = alias.strip() if isinstance(alias, str) else ""
+    out["signal_type"] = signal.strip() if isinstance(signal, str) else ""
+    for key in DETECTION_DETAIL_KEYS:
+        out[key] = details[key] if key in applicable else ""
+    legacy = _clean_legacy_executor(source.get("legacy_executor"))
+    if legacy:
+        out["legacy_executor"] = legacy
+    return out
+
+
+def normalize_entry_device(raw: Any) -> dict[str, Any]:
+    """前置条件器件与检测同一套类型和附加字段，但不写 device_id。"""
+    return normalize_detection(raw, include_device_id=False)
+
+
 def upgrade_loaded_node(node: dict[str, Any]) -> dict[str, Any]:
     """把旧节点补成当前契约。已填写的值保留，缺的键补默认值。
 
@@ -748,6 +979,13 @@ def upgrade_loaded_node(node: dict[str, Any]) -> dict[str, Any]:
     else:
         flow["join_mode"] = None
     flow["duration_ms"] = clean_duration_ms(flow.get("duration_ms"))
+    raw_entries = flow.get("entry_devices")
+    if isinstance(raw_entries, list):
+        flow["entry_devices"] = [
+            normalize_entry_device(item) for item in raw_entries if isinstance(item, dict)
+        ]
+    else:
+        flow["entry_devices"] = []
 
     if node_type == "branch":
         seen: list[int] = []

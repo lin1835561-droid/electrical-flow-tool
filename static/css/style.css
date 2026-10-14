@@ -1149,6 +1149,10 @@ html, body {
   font-size: 11px;
 }
 
+.properties-panel .dev-field[data-detail] > label {
+  flex-basis: 78px;
+}
+
 .properties-panel .dev-field input[type="text"],
 .properties-panel .dev-field select {
   flex: 1 1 0;
