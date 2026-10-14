@@ -333,6 +333,19 @@ html, body {
   fill: #ffffff;
 }
 
+.node .node-duration {
+  fill: #9ccc65;
+  font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+  font-size: 11px;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
+.node.selected .node-duration {
+  fill: #c5e1a5;
+}
+
 .selection-outline {
   fill: none;
   stroke: var(--accent);
@@ -402,6 +415,18 @@ html, body {
 #flow-section input[type="number"]:focus {
   outline: none;
   border-color: var(--accent);
+}
+
+#flow-duration-section {
+  margin-top: 10px;
+}
+
+#flow-duration-warn {
+  color: #e6c36a;
+}
+
+#flow-timeout-section {
+  margin-top: 10px;
 }
 
 /* phase3-update2-018：.btn-save-flow 已随「保存流程」按钮一并删除（flow 各控件自动落库） */

@@ -156,7 +156,10 @@ class BagMachineReadableTest(unittest.TestCase):
             count_executor_io(executor),
             {"di": 0, "do": 1, "hs_di": 0, "hs_do": 1},
         )
-        self.assertEqual(SCHEMA_VERSION, "1.10")
+        self.assertEqual(SCHEMA_VERSION, "1.11")
+        raw_text = (ROOT / "data" / "nodes.json").read_text(encoding="utf-8")
+        self.assertNotIn("duration_ms", raw_text)
+        self.assertTrue(all(node["flow"].get("duration_ms") is None for node in normalized))
 
         # 气缸/阀按连通分量：N5/N10/N18 一台，N6/N22 一台，N16 一台。两两配对会得到 4 个 DO。
         # v1.9 方向：#10 上升 = 反方向；#18 再次下降 = 同方向（沿用 #5，自己没有检测）；
@@ -469,7 +472,7 @@ function ruleOf(node) { return context.sectionRuleFor(node); }
 function must(cond, label) {
   if (!cond) { console.error(label); process.exit(1); }
 }
-["direction", "samePosition", "exec", "detect", "function", "fail", "timeout"].forEach(function (id) {
+["direction", "samePosition", "exec", "detect", "function", "fail", "timeout", "duration"].forEach(function (id) {
   const row = context.panelSectionById(id);
   must(row && row.preserve === true, id + " must preserve data when hidden");
 });
@@ -484,7 +487,7 @@ const cylinder = {
 let rule = ruleOf(cylinder);
 must(rule.fn === false && rule.exec === false && rule.det === false, "same cylinder hides role, executor, detection");
 must(rule.direction === true && rule.samePosition === false && rule.related === true, "same cylinder shows direction");
-must(rule.fail === true && rule.timeout === true && rule.alarm === true, "linked step keeps fail, timeout, alarm");
+must(rule.fail === true && rule.timeout === true && rule.alarm === true && rule.duration === true, "linked step keeps fail, timeout, alarm, duration");
 
 const keptExec = context.keepHiddenList(false, [], cylinder.executors);
 const keptDet = context.keepHiddenList(false, [], cylinder.detections);
@@ -514,6 +517,7 @@ const decision = {
 };
 rule = ruleOf(decision);
 must(rule.related === false && rule.det === true && rule.retry === true, "decision hides link, keeps detection and retry");
+must(rule.duration === false && rule.timeout === true, "decision keeps the alarm limit and does not ask hold time");
 must(rule.alarm === true, "alarm stays on non-structure blocks");
 
 const merged = {
@@ -523,7 +527,7 @@ const merged = {
   flow: { related_action_id: 5, action_direction: "reverse", on_fail_action: "alarm_stop", timeout_ms: 5000 }
 };
 rule = ruleOf(merged);
-must(rule.fail === false && rule.timeout === false && rule.structLinkedLine === true, "structure hides fail/timeout and keeps the link line");
+must(rule.fail === false && rule.timeout === false && rule.duration === false && rule.structLinkedLine === true, "structure hides fail/timeout/duration and keeps the link line");
 must(rule.exec === false && rule.det === false && merged.executors.length === 1, "structure hide does not drop executors");
 
 const branch = { type: "branch", function: "other", executors: [], detections: [], flow: {} };
@@ -557,6 +561,22 @@ must(step.flow.join_mode === null, "a step is not a join");
 const join = { type: "merge", flow: { on_success_next_step: 4, on_fail_action: "alarm_stop", timeout_ms: 5000 } };
 context.ensureFlow(join);
 must(join.flow.join_mode === "and" && join.flow.on_success_next_step === 4, "merge join waits for every incoming line");
+
+const held = { type: "step", name: "取袋吸盘动作2S", flow: { duration_ms: 2000, timeout_ms: 5000, on_success_next_step: 10 } };
+context.ensureFlow(held);
+must(held.flow.duration_ms === 2000 && held.flow.timeout_ms === 5000, "ensureFlow keeps hold time and timeout apart");
+must(context.durationSecondsText(2000) === "2" && context.durationSecondsText(500) === "0.5", "panel shows seconds");
+must(context.durationMsFromSecondsInput("2") === 2000 && context.durationMsFromSecondsInput("0.5") === 500, "seconds become milliseconds");
+must(context.durationMsFromSecondsInput("") === null && context.durationMsFromSecondsInput("0") === undefined, "empty is no fixed duration");
+const named = { type: "step", name: "延时0.5s", flow: { timeout_ms: 5000 } };
+context.ensureFlow(named);
+must(named.flow.duration_ms === null && named.name === "延时0.5s", "do not parse seconds out of the step name");
+held.type = "merge";
+context.ensureFlow(held);
+must(held.flow.duration_ms === 2000 && context.sectionRuleFor(held).duration === false, "hiding the field does not delete the hold time");
+const decisionHeld = { type: "decision", flow: { duration_ms: 500, timeout_ms: 5000 } };
+context.ensureFlow(decisionHeld);
+must(decisionHeld.flow.duration_ms === 500 && context.sectionRuleFor(decisionHeld).duration === false, "decision keeps a stored hold time");
 """
         result = subprocess.run(
             ["node", "-e", script],
@@ -571,7 +591,7 @@ must(join.flow.join_mode === "and" && join.flow.on_success_next_step === 4, "mer
 class SchemaVersionUpgradeTest(unittest.TestCase):
     def test_editor_export_writes_the_current_version_constant(self):
         text = (ROOT / "static" / "js" / "editor.js").read_text(encoding="utf-8")
-        self.assertIn('const SCHEMA_VERSION = "1.10";', text)
+        self.assertIn('const SCHEMA_VERSION = "1.11";', text)
         self.assertIn("schema_version: SCHEMA_VERSION", text)
         self.assertNotIn('schema_version: project.schema_version', text)
 
@@ -592,11 +612,11 @@ class SchemaVersionUpgradeTest(unittest.TestCase):
                 loaded = load_project_file()
             finally:
                 config.PROJECT_JSON = old
-            self.assertEqual(loaded["schema_version"], "1.10")
+            self.assertEqual(loaded["schema_version"], "1.11")
             self.assertEqual(loaded["project"]["name"], "__t_proj__")
             self.assertEqual(loaded["manual_additions"][0]["name"], "灯")
             saved = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(saved["schema_version"], "1.10")
+            self.assertEqual(saved["schema_version"], "1.11")
             self.assertEqual(saved["project"]["equipment_name"], "__t_eq__")
 
     def test_old_node_keeps_direction_and_branch_lists_every_target(self):
@@ -622,6 +642,7 @@ class SchemaVersionUpgradeTest(unittest.TestCase):
         self.assertIsNone(step["flow"]["same_position"])
         self.assertEqual(step["flow"]["on_success_next_step"], 12)
         self.assertEqual(step["flow"]["timeout_ms"], 8000)
+        self.assertIsNone(step["flow"]["duration_ms"])
         self.assertEqual(step["flow"]["related_action_id"], 5)
         self.assertIsNone(step["flow"]["join_mode"])
         self.assertEqual(step["executors"][0]["model"], "CDQ2B32-20D")
@@ -636,6 +657,7 @@ class SchemaVersionUpgradeTest(unittest.TestCase):
         })
         self.assertIsNone(bare["flow"]["action_direction"])
         self.assertIsNone(bare["flow"]["same_position"])
+        self.assertIsNone(bare["flow"]["duration_ms"])
         self.assertEqual(bare["flow"]["on_success_next_step"], 2)
         self.assertEqual(bare["flow"]["alarm_tag"], "")
 
@@ -661,6 +683,91 @@ class SchemaVersionUpgradeTest(unittest.TestCase):
             [(item["target_node"], item["action_type"], item["condition"]) for item in branch["outcomes"]],
             [(24, "parallel", ""), (16, "parallel", "备注"), (10, "parallel", "")],
         )
+
+    def test_duration_is_hold_time_and_names_are_not_parsed(self):
+        held = _normalize_node({
+            "node_id": 6,
+            "name": "取袋吸盘动作2S",
+            "type": "step",
+            "executors": [{"type": "valve", "control_mode": "单电控"}],
+            "flow": {"timeout_ms": 5000, "duration_ms": 2000, "on_success_next_step": 10},
+        })
+        self.assertEqual(held["name"], "取袋吸盘动作2S")
+        self.assertEqual(held["flow"]["duration_ms"], 2000)
+        self.assertEqual(held["flow"]["timeout_ms"], 5000)
+        self.assertEqual(held["flow"]["on_success_next_step"], 10)
+        self.assertEqual(held["executors"][0]["type"], "valve")
+
+        named = _normalize_node({
+            "node_id": 23,
+            "name": "延时0.5s",
+            "type": "step",
+            "flow": {"timeout_ms": 5000, "on_success_next_step": 28, "on_fail_action": "ignore"},
+        })
+        self.assertIsNone(named["flow"]["duration_ms"])
+        self.assertEqual(named["name"], "延时0.5s")
+        self.assertEqual(named["flow"]["timeout_ms"], 5000)
+        self.assertEqual(named["flow"]["on_success_next_step"], 28)
+
+        half = _normalize_node({
+            "node_id": 23,
+            "name": "延时0.5s",
+            "type": "step",
+            "flow": {"duration_ms": 500.0, "timeout_ms": 5000},
+        })
+        self.assertEqual(half["flow"]["duration_ms"], 500)
+
+        cleared = _normalize_node({
+            "node_id": 1,
+            "name": "坏值",
+            "type": "step",
+            "flow": {"duration_ms": 0, "timeout_ms": 1000, "alarm_tag": "留着"},
+        })
+        self.assertIsNone(cleared["flow"]["duration_ms"])
+        self.assertEqual(cleared["flow"]["timeout_ms"], 1000)
+        self.assertEqual(cleared["flow"]["alarm_tag"], "留着")
+        self.assertIsNone(_normalize_node({
+            "node_id": 2, "name": "布尔", "type": "step",
+            "flow": {"duration_ms": False, "timeout_ms": 5000},
+        })["flow"]["duration_ms"])
+
+        merge = _normalize_node({
+            "node_id": 3,
+            "name": "汇合1",
+            "type": "merge",
+            "flow": {"duration_ms": 500, "on_success_next_step": 4},
+        })
+        self.assertEqual(merge["flow"]["duration_ms"], 500)
+        self.assertEqual(merge["flow"]["join_mode"], "and")
+        self.assertEqual(merge["flow"]["on_success_next_step"], 4)
+
+    def test_flow3_v110_loads_with_empty_duration_and_same_io(self):
+        raw = json.loads((ROOT / "tests" / "fixtures" / "flow3_v110.json").read_text(encoding="utf-8"))
+        self.assertEqual(raw["schema_version"], "1.10")
+        self.assertEqual(len(raw["nodes"]), 29)
+        nodes = [_normalize_node(node) for node in raw["nodes"]]
+        self.assertTrue(all(node["flow"]["duration_ms"] is None for node in nodes))
+        by_id = {node["node_id"]: node for node in nodes}
+        self.assertEqual(by_id[6]["name"], "取袋吸盘动作2S")
+        self.assertEqual(by_id[6]["flow"]["timeout_ms"], 5000)
+        self.assertEqual(by_id[6]["flow"]["on_success_next_step"], 10)
+        self.assertEqual(by_id[6]["executors"][0]["type"], "valve")
+        self.assertEqual(by_id[23]["name"], "延时0.5s")
+        self.assertEqual(by_id[23]["flow"]["on_fail_action"], "ignore")
+        self.assertEqual(by_id[23]["flow"]["on_success_next_step"], 28)
+        linked = count_linked_executor_io(nodes)
+        self.assertEqual(linked["di"], 12)
+        self.assertEqual(linked["do"], 6)
+
+    def test_plain_name_sync_does_not_carry_flow(self):
+        text = (ROOT / "static" / "js" / "editor.js").read_text(encoding="utf-8")
+        sync = text.split("function debouncedSync", 1)[1].split("function syncNodeAll", 1)[0]
+        self.assertNotIn("duration_ms", sync)
+        self.assertNotIn("flow:", sync)
+        flow_sync = text.split("function debouncedFlowSync", 1)[1].split("function bindFlowBindings", 1)[0]
+        self.assertIn("flow: n.flow", flow_sync)
+        all_sync = text.split("function syncNodeAll", 1)[1].split("function selectNode", 1)[0]
+        self.assertIn("flow: n.flow", all_sync)
 
 
 if __name__ == "__main__":
