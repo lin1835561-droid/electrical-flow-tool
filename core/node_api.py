@@ -22,7 +22,7 @@ from typing import Any, Optional
 from flask import Blueprint, jsonify, request
 
 import config
-from core.schema import NODE_TYPES, Detection, Executor, Node, normalize_io_config, upgrade_loaded_node
+from core.schema import NODE_TYPES, Detection, Executor, Node, normalize_io_config, normalize_motion, upgrade_loaded_node
 
 node_bp = Blueprint("node_bp", __name__, url_prefix="/api/nodes")
 
@@ -174,6 +174,10 @@ def _clean_executor(raw: Any) -> dict[str, Any]:
         cfg = normalize_io_config(r.get("io_config"))
         if cfg is not None:
             out["io_config"] = cfg
+    # 没填运行方式就不要写出 motion。旧伺服保持原样，点数也不变。
+    motion = normalize_motion(r.get("motion")) if "motion" in r else None
+    if motion is not None:
+        out["motion"] = motion
     return out
 
 

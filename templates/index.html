@@ -173,6 +173,13 @@
               <button type="button" class="btn-add-item" id="btn-add-detection">+ 添加反馈</button>
             </div>
 
+            <div id="motion-section" style="display:none;">
+              <h4>运行方式</h4>
+              <p id="motion-role-hint" class="exec-io-hint" style="display:none;"></p>
+              <p class="exec-io-hint">伺服这一步怎么走完。走位置，或走速度。开关从本步已经有的检测里选，不另占一个输入点。</p>
+              <div id="motion-list"></div>
+            </div>
+
             <!-- 连线（phase3-update2-018 精简）：只留「+ 连接节点」这一个入口。
                  点它 → 再点目标块，成功线/失败线一次连完（弹窗里选类型），
                  所以删掉了「出线」标题与出线列表（与画布上的连线重复）。
