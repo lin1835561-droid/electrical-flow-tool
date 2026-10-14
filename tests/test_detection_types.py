@@ -206,7 +206,7 @@ class DetectionMigrationTest(unittest.TestCase):
         self.assertEqual(entry["signal_type"], "DI脉冲")
         self.assertNotIn("device_id", entry)
 
-        self.assertEqual(SCHEMA_VERSION, "1.14")
+        self.assertEqual(SCHEMA_VERSION, "1.15")
 
 
 class DetectionIoRegressionTest(unittest.TestCase):
@@ -269,7 +269,7 @@ context.window = context;
 context.globalThis = context;
 vm.createContext(context);
 vm.runInContext(fs.readFileSync("static/js/executor-io.js", "utf8"), context);
-vm.runInContext(fs.readFileSync("static/js/editor.js", "utf8") + "\nthis.__editorConsts = { EXECUTOR_TYPE_OPTIONS: EXECUTOR_TYPE_OPTIONS, DETECTION_TYPE_OPTIONS: DETECTION_TYPE_OPTIONS };\n", context);
+vm.runInContext(fs.readFileSync("static/js/editor.js", "utf8") + "\nthis.__editorConsts = { EXECUTOR_TYPE_OPTIONS: EXECUTOR_TYPE_OPTIONS, DETECTION_TYPE_OPTIONS: DETECTION_TYPE_OPTIONS, LEGACY_EXECUTOR_LABELS: LEGACY_EXECUTOR_LABELS };\n", context);
 
 function must(cond, label) {
   if (!cond) { console.error(label); process.exit(1); }
@@ -277,7 +277,9 @@ function must(cond, label) {
 
 const execValues = context.__editorConsts.EXECUTOR_TYPE_OPTIONS.map(function (pair) { return pair[0]; });
 must(execValues.indexOf("温控表") < 0 && execValues.indexOf("气压表") < 0 && execValues.indexOf("光电传感器") < 0, "executor list drops the three sensors");
-must(execValues.indexOf("indicator") >= 0 && execValues.indexOf("emergency_stop") >= 0, "indicator and e-stop stay");
+must(execValues.indexOf("indicator") < 0 && execValues.indexOf("emergency_stop") < 0 && execValues.indexOf("valve") < 0, "valve, indicator and e-stop leave the dropdown");
+must(execValues.indexOf("vacuum") >= 0 && execValues.indexOf("vfd") >= 0 && execValues.indexOf("stepper") >= 0, "new executor types are listed");
+must(context.__editorConsts.LEGACY_EXECUTOR_LABELS.indicator === "指示灯" && context.__editorConsts.LEGACY_EXECUTOR_LABELS.valve === "阀", "legacy types still have labels");
 
 const detectValues = context.__editorConsts.DETECTION_TYPE_OPTIONS.map(function (pair) { return pair[0]; });
 ["磁性开关", "光电传感器", "接近开关", "压力", "温度", "称重", "料位", "编码器"].forEach(function (name) {

@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
-SCHEMA_VERSION = "1.14"
+SCHEMA_VERSION = "1.15"
 
 # v1.10：分支的出线不是二选一，每一条都同时开始。
 PARALLEL_ACTION = "parallel"
@@ -63,9 +63,17 @@ FUNCTION_NAMES = {
 # 以下枚举仅在编辑器下拉框中作候选，**不参与 API 校验**：
 # executor.type / detection.type / detection.signal_type 都是开放字符串，
 # 用户可随时新增类型（如「温控表」「门窗开关」），校验必须是白名单之外的宽松处理。
+# 下拉里还提供的类型。阀 / 指示灯 / 急停不再出现在下拉里，但旧数据的 type 字符串保持原样。
 EXECUTOR_TYPES = (
-    "cylinder", "servo", "electric_actuator", "conveyor", "valve",
-    "indicator", "emergency_stop", "other",
+    "cylinder", "servo", "electric_actuator", "vacuum", "vfd", "motor",
+    "heater", "stepper", "vibrator", "conveyor",
+    "valve", "indicator", "emergency_stop", "other",
+)
+LEGACY_EXECUTOR_TYPES = ("valve", "indicator", "emergency_stop")
+# 下拉当前候选（不含旧类型）。界面用这份，计数不拿它当白名单。
+EXECUTOR_TYPE_CHOICES = (
+    "cylinder", "servo", "electric_actuator", "vacuum", "vfd", "motor",
+    "heater", "stepper", "vibrator", "conveyor",
 )
 
 # 伺服 / 电动推杆的勾选（v1.7）。写在 executors[].io_config，不进器件库。
@@ -86,6 +94,32 @@ IO_CONFIG_BOOLS = (
 )
 ELECTRIC_ACTUATOR_TYPE = "electric_actuator"
 CONTROL_MODES = ("单电控", "双电控")
+# 电动推杆控制方式（v1.15）。空字符串 = 旧数据，仍按霍尔 + 伸出/缩回计。
+ACTUATOR_MODES = ("comm", "pulse", "discrete")  # 通讯 / 脉冲 / 开关量
+VFD_SPEED_MODES = ("multi", "analog", "comm")  # 多段速端子 / 模拟量 / 通讯
+MOTOR_DIRECTIONS = ("single", "reversible")  # 单向 / 正反转
+HEATER_CONTROLS = ("meter", "plc")  # 温控表 / PLC
+CYLINDER_ENDS = ("extend", "retract")
+CYLINDER_END_SUFFIX = {"extend": "伸出到位", "retract": "缩回到位"}
+# 写在 executors[].spec。空的不落库。跟当前类型无关的键留着，界面藏起来不删。
+SPEC_TEXT_KEYS = (
+    "controller_model", "actuator_mode", "power", "voltage",
+    "speed_mode", "direction_mode", "temp_control", "type_name",
+)
+SPEC_BOOL_KEYS = (
+    "vacuum_detect", "vacuum_break", "reversible", "fault_signal",
+    "thermal_relay", "home", "speed_adjust",
+)
+SPEC_COUNT_KEYS = ("custom_di", "custom_do")
+SPEC_TEXT_CHOICES = {
+    "actuator_mode": ACTUATOR_MODES,
+    "speed_mode": VFD_SPEED_MODES,
+    "direction_mode": MOTOR_DIRECTIONS,
+    "temp_control": HEATER_CONTROLS,
+}
+# 这些类型的点数不走「一台 1 个 DO」，走 count_executor_io。
+# 伺服 / 电动推杆仍不看信号角色（和 v1.7 一样）。其余要节点是执行动作或报警指示才计。
+GATED_FORMULA_TYPES = ("vacuum", "vfd", "motor", "heater", "stepper", "vibrator")
 DETECTION_SIGNAL_TYPES = ("DI常开", "DI常闭", "AI模拟量", "DI脉冲")
 
 # 检测类型（v1.14）。下拉候选，不参与白名单校验。
@@ -426,18 +460,145 @@ def normalize_io_config(raw: Any) -> Optional[dict[str, Any]]:
     return out
 
 
+def _zero_io() -> dict[str, int]:
+    return {"di": 0, "do": 0, "hs_di": 0, "hs_do": 0}
+
+
+def _spec_dict(executor: Any) -> dict[str, Any]:
+    ex = executor if isinstance(executor, dict) else {}
+    spec = ex.get("spec")
+    return spec if isinstance(spec, dict) else {}
+
+
+def clean_field_bag(raw: Any) -> Optional[dict[str, Any]]:
+    """自定义类型的字段值。空的不写。只留字符串、数字、布尔。"""
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, Any] = {}
+    for key, value in raw.items():
+        if not isinstance(key, str) or not key.strip():
+            continue
+        name = key.strip()
+        if isinstance(value, str):
+            out[name] = value
+        elif isinstance(value, bool):
+            out[name] = value
+        elif isinstance(value, int):
+            out[name] = value
+        elif isinstance(value, float) and value == value and value not in (float("inf"), float("-inf")):
+            out[name] = int(value) if value.is_integer() else value
+    return out or None
+
+
+def clean_executor_spec(raw: Any) -> Optional[dict[str, Any]]:
+    """执行器按类型的可选字段。什么都没填 → None，调用方不要写入 spec。"""
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, Any] = {}
+    for key in SPEC_TEXT_KEYS:
+        value = raw.get(key)
+        if not isinstance(value, str) or not value.strip():
+            continue
+        text = value.strip()
+        choices = SPEC_TEXT_CHOICES.get(key)
+        if choices is not None and text not in choices:
+            continue
+        out[key] = text
+    for key in SPEC_BOOL_KEYS:
+        if raw.get(key) is True:
+            out[key] = True
+    for key in SPEC_COUNT_KEYS:
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if isinstance(value, float) and (value != value or not value.is_integer()):
+            continue
+        number = int(value)
+        if number >= 0:
+            out[key] = number
+    return out or None
+
+
+def _spec_flag(executor: Any, key: str) -> bool:
+    return _spec_dict(executor).get(key) is True
+
+
+def _spec_text(executor: Any, key: str) -> str:
+    value = _spec_dict(executor).get(key)
+    return value if isinstance(value, str) else ""
+
+
+def is_custom_type(type_: str) -> bool:
+    return isinstance(type_, str) and type_.startswith("custom:")
+
+
+def is_gated_formula_type(type_: str) -> bool:
+    return type_ in GATED_FORMULA_TYPES or is_custom_type(type_)
+
+
+def _formula_io(executor: dict[str, Any], type_: str) -> Optional[dict[str, int]]:
+    """v1.15 新类型的点数。不是这些类型就返回 None，交给伺服 / 旧口径。"""
+    if type_ == "vacuum":
+        return {
+            "di": int(_spec_flag(executor, "vacuum_detect")),
+            "do": 1 + int(_spec_flag(executor, "vacuum_break")),
+            "hs_di": 0,
+            "hs_do": 0,
+        }
+    if type_ == "vfd":
+        speed = _spec_text(executor, "speed_mode")
+        fault = int(_spec_flag(executor, "fault_signal"))
+        if speed == "comm":
+            do = 0
+        else:
+            do = 2 if _spec_flag(executor, "reversible") else 1
+            if speed == "multi":
+                do += 1
+        return {"di": fault, "do": do, "hs_di": 0, "hs_do": 0}
+    if type_ == "motor":
+        do = 2 if _spec_text(executor, "direction_mode") == "reversible" else 1
+        return {
+            "di": int(_spec_flag(executor, "thermal_relay")),
+            "do": do,
+            "hs_di": 0,
+            "hs_do": 0,
+        }
+    if type_ == "heater":
+        do = 0 if _spec_text(executor, "temp_control") == "meter" else 1
+        return {"di": 0, "do": do, "hs_di": 0, "hs_do": 0}
+    if type_ == "stepper":
+        return {
+            "di": int(_spec_flag(executor, "home")),
+            "do": 2,
+            "hs_di": 0,
+            "hs_do": 1,
+        }
+    if type_ == "vibrator":
+        return {"di": 0, "do": 1, "hs_di": 0, "hs_do": 0}
+    if is_custom_type(type_):
+        spec = _spec_dict(executor)
+        di = spec["custom_di"] if "custom_di" in spec else 0
+        do = spec["custom_do"] if "custom_do" in spec else 1
+        return {"di": int(di), "do": int(do), "hs_di": 0, "hs_do": 0}
+    return None
+
+
 def count_executor_io(executor: Any) -> dict[str, int]:
     """按勾选加总一个执行器的 DI/DO。
 
     返回 di / do / hs_di / hs_do。hs_* 已经算进 di / do，只是单独标出高速点。
 
-    伺服、电动推杆用本函数的结果**替换**「每个 executor 算 1 个 DO」，不要再加一遍。
-    其它类型返回全 0，调用方继续用原来的按元素计数。
+    伺服、电动推杆，以及 v1.15 的吸盘 / 变频 / 普通电机 / 加热 / 步进 / 振动器 / 自定义类型，
+    用本函数的结果**替换**「每个 executor 算 1 个 DO」，不要再加一遍。
+    气缸、输送机、阀、指示灯、急停仍返回全 0，调用方继续按一台 1 个 DO。
 
     旧伺服（没有 io_config.control_bus）：
       control_mode 含「脉冲」且没勾点 → 1 个高速 DO（取袋机「伺服输送」保持这个数）
       其它没勾的伺服 → 1 个普通 DO（v1.6 的「每个动作 1 DO」）
     一旦 control_bus 写成 bus 或 pulse，只按勾选加总，不再另加这 1 点。
+
+    电动推杆没写 spec.actuator_mode 时，仍只计霍尔和伸出/缩回（v1.7）。
+    写成 comm 则这几项都不计；pulse 只计原点 / 脉冲 / 方向；discrete 与旧口径相同。
     """
     ex = executor if isinstance(executor, dict) else {}
     type_ = ex.get("type") if isinstance(ex.get("type"), str) else ""
@@ -448,12 +609,27 @@ def count_executor_io(executor: Any) -> dict[str, int]:
         return raw_cfg.get(key) is True
 
     if type_ == ELECTRIC_ACTUATOR_TYPE:
+        mode = _spec_text(ex, "actuator_mode")
+        if mode == "comm":
+            return _zero_io()
+        if mode == "pulse":
+            hs_do = int(flag("do_pulse"))
+            return {
+                "di": int(flag("di_home")),
+                "do": hs_do + int(flag("do_direction")),
+                "hs_di": 0,
+                "hs_do": hs_do,
+            }
         hs = int(flag("hs_di_1")) + int(flag("hs_di_2"))
         do = int(flag("do_extend")) + int(flag("do_retract"))
         return {"di": hs, "do": do, "hs_di": hs, "hs_do": 0}
 
+    formula = _formula_io(ex, type_)
+    if formula is not None:
+        return formula
+
     if type_ != "servo":
-        return {"di": 0, "do": 0, "hs_di": 0, "hs_do": 0}
+        return _zero_io()
 
     if explicit == "bus":
         di = int(flag("di_home")) + int(flag("di_limit_pos")) + int(flag("di_limit_neg"))
@@ -656,25 +832,106 @@ def _merge_checklist_executor(executors: list[dict[str, Any]]) -> dict[str, Any]
         io: dict[str, Any] = {"control_bus": bus}
         io.update(flags)
         merged["io_config"] = io
+    spec = _merge_specs(executors)
+    if spec:
+        merged["spec"] = spec
     return merged
+
+
+def _merge_specs(executors: list[dict[str, Any]]) -> dict[str, Any]:
+    """同一台设备上 spec 取并集。空的控制方式不要被「通讯」盖掉，否则旧勾选会被当成 0。"""
+    out: dict[str, Any] = {}
+    for key in SPEC_BOOL_KEYS:
+        if any(_spec_flag(ex, key) for ex in executors):
+            out[key] = True
+
+    modes = [_spec_text(ex, "actuator_mode") for ex in executors]
+    filled = [mode for mode in modes if mode]
+    if filled and len(filled) == len(modes):
+        if "discrete" in filled:
+            out["actuator_mode"] = "discrete"
+        elif "pulse" in filled:
+            out["actuator_mode"] = "pulse"
+        elif all(mode == "comm" for mode in filled):
+            out["actuator_mode"] = "comm"
+
+    speeds = [_spec_text(ex, "speed_mode") for ex in executors]
+    speed_filled = [mode for mode in speeds if mode]
+    if "multi" in speed_filled:
+        out["speed_mode"] = "multi"
+    elif "analog" in speed_filled:
+        out["speed_mode"] = "analog"
+    elif speed_filled and len(speed_filled) == len(speeds) and all(mode == "comm" for mode in speed_filled):
+        out["speed_mode"] = "comm"
+
+    directions = [_spec_text(ex, "direction_mode") for ex in executors]
+    if "reversible" in directions:
+        out["direction_mode"] = "reversible"
+    elif "single" in directions:
+        out["direction_mode"] = "single"
+
+    temps = [_spec_text(ex, "temp_control") for ex in executors]
+    if temps and all(mode == "meter" for mode in temps):
+        out["temp_control"] = "meter"
+    elif "plc" in temps:
+        out["temp_control"] = "plc"
+
+    for key in SPEC_COUNT_KEYS:
+        numbers = []
+        for ex in executors:
+            value = _spec_dict(ex).get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                numbers.append(value)
+        if numbers:
+            out[key] = max(numbers)
+    return out
+
+
+def _detection_counts(item: Any) -> bool:
+    if not isinstance(item, dict):
+        return False
+    signal = item.get("signal_type") if isinstance(item.get("signal_type"), str) else ""
+    alias = item.get("signal_alias") if isinstance(item.get("signal_alias"), str) else ""
+    kind = item.get("type") if isinstance(item.get("type"), str) else ""
+    if not signal and not alias and not kind:
+        return False
+    if "模拟" in signal:
+        return False
+    return True
 
 
 def _detection_di(node: dict[str, Any]) -> int:
     raw = node.get("detections")
     if not isinstance(raw, list):
         return 0
+    return sum(1 for item in raw if _detection_counts(item))
+
+
+def _grouped_detection_di(by_id: dict[int, dict[str, Any]], groups: dict[int, list[int]]) -> int:
+    """和以前一样按条计 DI。带 cylinder_end 的伸出/缩回，同一台只计一次。"""
     count = 0
-    for item in raw:
-        if not isinstance(item, dict):
-            continue
-        signal = item.get("signal_type") if isinstance(item.get("signal_type"), str) else ""
-        alias = item.get("signal_alias") if isinstance(item.get("signal_alias"), str) else ""
-        kind = item.get("type") if isinstance(item.get("type"), str) else ""
-        if not signal and not alias and not kind:
-            continue
-        if "模拟" in signal:
-            continue
-        count += 1
+    for member_ids in groups.values():
+        seen_ends: set[str] = set()
+        for node_id in member_ids:
+            node = by_id[node_id]
+            if inherits_linked_detection(node):
+                continue
+            raw = node.get("detections")
+            if not isinstance(raw, list):
+                continue
+            for item in raw:
+                if not _detection_counts(item):
+                    continue
+                end = None
+                if detection_is_cylinder_end(item, "extend"):
+                    end = "extend"
+                elif detection_is_cylinder_end(item, "retract"):
+                    end = "retract"
+                if end:
+                    if end in seen_ends:
+                        continue
+                    seen_ends.add(end)
+                count += 1
     return count
 
 
@@ -714,11 +971,12 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
     """按 related_action_id 的连通分量计一台设备的点。
 
     连在一起的节点是同一台物理设备，不是两两配对。
-    勾选类（伺服、电动推杆）把组内各步勾过的点取并集，每个点只计一次。
-    其它执行机构每台 1 个 DO。
+    勾选类（伺服、电动推杆）和 v1.15 的公式类型把组内各步取并集，每个点只计一次。
+    气缸、输送机、阀、指示灯、急停仍是每台 1 个 DO。
 
     检测元件：反方向各计各的。同方向且沿用对方检测时，本步的 detections[] 不另计 DI
     （数据还在节点上）。停止（stop）这一步的检测也不另计。没填动作方向的旧数据仍按每条反馈各计。
+    气缸自动生成的伸出/缩回检测（cylinder_end）在同一台里只计一次，不和勾选再加一遍。
     停止步上的勾选仍并进这一台，不会因为多了一步就再加一套点。
 
     单个节点上挂了多个执行机构、又没和别的节点关联时，仍按每个动作各算一台。
@@ -735,8 +993,6 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
         if node_id is None:
             continue
         by_id[node_id] = node
-        if not inherits_linked_detection(node):
-            total["di"] += _detection_di(node)
 
     parent: dict[int, int] = {node_id: node_id for node_id in by_id}
 
@@ -760,6 +1016,8 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
     groups: dict[int, list[int]] = {}
     for node_id in by_id:
         groups.setdefault(find(node_id), []).append(node_id)
+
+    total["di"] += _grouped_detection_di(by_id, groups)
 
     def add_checklist(executor: dict[str, Any]) -> None:
         counted = count_executor_io(executor)
@@ -785,8 +1043,9 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
             for member, executor in typed:
                 total["devices"] += 1
                 type_ = executor.get("type") if isinstance(executor.get("type"), str) else ""
-                if type_ in CHECKLIST_IO_TYPES:
-                    add_checklist(executor)
+                if type_ in CHECKLIST_IO_TYPES or is_gated_formula_type(type_):
+                    if type_ in CHECKLIST_IO_TYPES or _plain_output(type_, [member]):
+                        add_checklist(executor)
                 elif _plain_output(type_, [member]):
                     add_plain(type_)
             continue
@@ -798,12 +1057,133 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
             total["devices"] += 1
             owners = [member for member, _executor in pairs]
             executors = [executor for _member, executor in pairs]
-            if type_ in CHECKLIST_IO_TYPES:
-                add_checklist(_merge_checklist_executor(executors))
+            if type_ in CHECKLIST_IO_TYPES or is_gated_formula_type(type_):
+                if type_ in CHECKLIST_IO_TYPES or _plain_output(type_, owners):
+                    add_checklist(_merge_checklist_executor(executors))
             elif _plain_output(type_, owners):
                 add_plain(type_)
 
     return total
+
+
+def _nodes_in_component(nodes: list[Any], node_id: int) -> list[dict[str, Any]]:
+    by_id: dict[int, dict[str, Any]] = {}
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        nid = _as_int(node.get("node_id"))
+        if nid is not None:
+            by_id[nid] = node
+    if node_id not in by_id:
+        return []
+    parent = {nid: nid for nid in by_id}
+
+    def find(nid: int) -> int:
+        while parent[nid] != nid:
+            parent[nid] = parent[parent[nid]]
+            nid = parent[nid]
+        return nid
+
+    def union(left: int, right: int) -> None:
+        root_left, root_right = find(left), find(right)
+        if root_left != root_right:
+            parent[root_right] = root_left
+
+    for nid, node in by_id.items():
+        flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
+        related = _as_int(flow.get("related_action_id"))
+        if related is not None and related in by_id and related != nid:
+            union(nid, related)
+    root = find(node_id)
+    return [node for nid, node in by_id.items() if find(nid) == root]
+
+
+def detection_is_cylinder_end(item: Any, end: str) -> bool:
+    """这条检测是不是这台气缸的伸出或缩回到位。手填的磁性开关只要名字对得上就算。"""
+    if end not in CYLINDER_ENDS or not isinstance(item, dict):
+        return False
+    if item.get("cylinder_end") == end:
+        return True
+    alias = item.get("signal_alias") if isinstance(item.get("signal_alias"), str) else ""
+    kind = item.get("type") if isinstance(item.get("type"), str) else ""
+    suffix = CYLINDER_END_SUFFIX[end]
+    return kind.strip() == "磁性开关" and bool(alias.strip()) and alias.strip().endswith(suffix)
+
+
+def cylinder_end_alias(node: Any, executor: Any, end: str) -> str:
+    source = node if isinstance(node, dict) else {}
+    step = source.get("name") if isinstance(source.get("name"), str) else ""
+    model = ""
+    if isinstance(executor, dict) and isinstance(executor.get("model"), str):
+        model = executor["model"].strip()
+    base = step.strip() or model or "气缸"
+    return base + CYLINDER_END_SUFFIX[end]
+
+
+def ensure_cylinder_end_detection(nodes: Any, node_id: int, end: str) -> bool:
+    """勾上伸出/缩回检测时调用。这一台已经有对应磁性开关就不加第二条。
+
+    新的那条写在当前节点上，并带 cylinder_end，方便取消勾选时只删自动加的。
+    返回 True 表示新加了一条。
+    """
+    if end not in CYLINDER_ENDS or not isinstance(nodes, list):
+        return False
+    target = None
+    for node in nodes:
+        if isinstance(node, dict) and _as_int(node.get("node_id")) == node_id:
+            target = node
+            break
+    if target is None:
+        return False
+    for node in _nodes_in_component(nodes, node_id):
+        raw = node.get("detections")
+        if not isinstance(raw, list):
+            continue
+        for item in raw:
+            if detection_is_cylinder_end(item, end):
+                return False
+    cylinder = None
+    for executor in _typed_executors(target):
+        if executor.get("type") == "cylinder":
+            cylinder = executor
+            break
+    alias = cylinder_end_alias(target, cylinder, end)
+    detection = normalize_detection({
+        "type": "磁性开关",
+        "signal_alias": alias,
+        "signal_type": "DI常开",
+        "cylinder_end": end,
+    })
+    raw = target.get("detections")
+    if not isinstance(raw, list):
+        raw = []
+        target["detections"] = raw
+    raw.append(detection)
+    return True
+
+
+def remove_auto_cylinder_end(nodes: Any, node_id: int, end: str) -> list[int]:
+    """取消勾选时，只删带 cylinder_end 的那条。手填的磁性开关留着。"""
+    if end not in CYLINDER_ENDS or not isinstance(nodes, list):
+        return []
+    changed: list[int] = []
+    for node in _nodes_in_component(nodes, node_id):
+        raw = node.get("detections")
+        if not isinstance(raw, list):
+            continue
+        kept = []
+        removed = False
+        for item in raw:
+            if isinstance(item, dict) and item.get("cylinder_end") == end:
+                removed = True
+                continue
+            kept.append(item)
+        if removed:
+            node["detections"] = kept
+            nid = _as_int(node.get("node_id"))
+            if nid is not None:
+                changed.append(nid)
+    return changed
 
 
 def _detail_text(value: Any) -> str:
@@ -946,6 +1326,12 @@ def normalize_detection(raw: Any, *, include_device_id: bool = True) -> dict[str
     out["signal_type"] = signal.strip() if isinstance(signal, str) else ""
     for key in DETECTION_DETAIL_KEYS:
         out[key] = details[key] if key in applicable else ""
+    end = source.get("cylinder_end")
+    if end in CYLINDER_ENDS:
+        out["cylinder_end"] = end
+    fields = clean_field_bag(source.get("fields"))
+    if fields:
+        out["fields"] = fields
     legacy = _clean_legacy_executor(source.get("legacy_executor"))
     if legacy:
         out["legacy_executor"] = legacy
