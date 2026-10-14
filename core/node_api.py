@@ -22,7 +22,15 @@ from typing import Any, Optional
 from flask import Blueprint, jsonify, request
 
 import config
-from core.schema import NODE_TYPES, Detection, Executor, Node, normalize_io_config, normalize_motion, upgrade_loaded_node
+from core.schema import (
+    NODE_TYPES,
+    Node,
+    normalize_detection,
+    normalize_io_config,
+    normalize_motion,
+    split_sensor_executors,
+    upgrade_loaded_node,
+)
 
 node_bp = Blueprint("node_bp", __name__, url_prefix="/api/nodes")
 
@@ -182,15 +190,8 @@ def _clean_executor(raw: Any) -> dict[str, Any]:
 
 
 def _clean_detection(raw: Any) -> dict[str, Any]:
-    """收敛为 schema.Detection 的字段集。"""
-    r = _as_dict(raw)
-    return {
-        "device_id": _as_str(r.get("device_id")),
-        "type": _as_str(r.get("type")),
-        "part_model": _as_str(r.get("part_model")),
-        "signal_alias": _as_str(r.get("signal_alias")),
-        "signal_type": _as_str(r.get("signal_type")),
-    }
+    """收敛为 schema.Detection 的字段集，并做 v1.14 类型迁移。"""
+    return normalize_detection(raw)
 
 
 def _as_coord(value: Any) -> Optional[int]:
@@ -245,12 +246,25 @@ def _promote_legacy(payload: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _raw_item_list(node: dict[str, Any], list_key: str, legacy_key: str) -> list[dict[str, Any]]:
+    """取出数组或旧式单对象，先不清洗，好让传感器执行器上的信号别名还能迁走。"""
+    value = node.get(list_key)
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, dict)]
+    if list_key in node:
+        return []
+    legacy = node.get(legacy_key)
+    return [legacy] if _has_content(legacy) else []
+
+
 def _normalize_node(node: dict[str, Any]) -> dict[str, Any]:
     """返回副本：保证 executors/detections 是数组、canvas 是合法坐标，并刷新兼容镜像。"""
     out = dict(node)
 
-    out["executors"] = _read_list(node, "executors", "executor", _clean_executor)
-    out["detections"] = _read_list(node, "detections", "detection", _clean_detection)
+    kept, moved = split_sensor_executors(_raw_item_list(node, "executors", "executor"))
+    raw_dets = _raw_item_list(node, "detections", "detection")
+    out["executors"] = [_clean_executor(item) for item in kept]
+    out["detections"] = [_clean_detection(item) for item in raw_dets + moved]
     out["canvas"] = _clean_canvas(node.get("canvas"))
 
     # 兼容镜像：旧解析器读 executor.type / detection.signal_type 时仍有值
@@ -260,17 +274,6 @@ def _normalize_node(node: dict[str, Any]) -> dict[str, Any]:
     out["detection"] = dict(first_det)
     upgrade_loaded_node(out)
     return out
-
-
-def _read_list(node: dict[str, Any], list_key: str, legacy_key: str, cleaner) -> list[dict[str, Any]]:
-    """从节点里取出数组字段；只有旧式单对象时按「有内容则迁成 1 个」处理。"""
-    value = node.get(list_key)
-    if isinstance(value, list):
-        return [cleaner(x) for x in value if isinstance(x, dict)]
-    if list_key in node:
-        return []  # 显式给了但不是数组 → 视为空
-    legacy = node.get(legacy_key)
-    return [cleaner(legacy)] if _has_content(legacy) else []
 
 
 def _make_node(node_id: int, name: str, node_type: str, payload: dict[str, Any]) -> dict[str, Any]:
