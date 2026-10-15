@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:8dd9fa5f4c8a3e44c54316c314671fe123a047bf738a6b44593e1edca6f57698",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "from": "decision.schema-v117",
+  "id": "rel.decision-schema-v117-affects-feature-flow-io-count",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.flow-io-count",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

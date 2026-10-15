@@ -1,0 +1,23 @@
+{
+  "anchors": [
+    "static/js/executor-io.js",
+    "core/schema.py",
+    "tests/test_schema_v117.py",
+    "tests/test_schema_v116.py"
+  ],
+  "body_path": "memory/features/flow-io-count.md",
+  "content_hash": "sha256:fc894f6975158c570d5d93e02c1a8b4bdb7d8f3f6bd56f977e7e2cf13ec41768",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "feature.flow-io-count",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "stage": "shipped",
+  "status": "active",
+  "tags": [],
+  "title": "流程点数",
+  "type": "feature",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

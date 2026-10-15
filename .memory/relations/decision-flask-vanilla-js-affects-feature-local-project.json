@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:94ade856555a4a2856e5f3824fc6b8dc65527d4f36ff15644e2014042fab4807",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "from": "decision.flask-vanilla-js",
+  "id": "rel.decision-flask-vanilla-js-affects-feature-local-project",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.local-project",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

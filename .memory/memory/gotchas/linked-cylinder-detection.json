@@ -1,0 +1,20 @@
+{
+  "anchors": [
+    "core/schema.py",
+    "tests/test_schema_v117.py"
+  ],
+  "body_path": "memory/gotchas/linked-cylinder-detection.md",
+  "content_hash": "sha256:5691ef42da36d63742adbde366efa355c6847543977217144d5ea66d38f2c78a",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "gotcha.linked-cylinder-detection",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "关联气缸按端计检测",
+  "type": "gotcha",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

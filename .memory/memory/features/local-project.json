@@ -1,0 +1,24 @@
+{
+  "anchors": [
+    "app.py",
+    "core/data_store.py",
+    "core/node_api.py",
+    "core/device_api.py",
+    "core/transfer_api.py"
+  ],
+  "body_path": "memory/features/local-project.md",
+  "content_hash": "sha256:5f0ebffb28026291681377c7d2e2ef0a6e96aa237e171be7311e10a2d66bf9db",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "feature.local-project",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "stage": "shipped",
+  "status": "active",
+  "tags": [],
+  "title": "本地工程存储",
+  "type": "feature",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

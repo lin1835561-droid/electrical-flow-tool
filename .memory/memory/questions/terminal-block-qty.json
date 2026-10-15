@@ -1,0 +1,19 @@
+{
+  "anchors": [
+    "docs/SCHEMA.md"
+  ],
+  "body_path": "memory/questions/terminal-block-qty.md",
+  "content_hash": "sha256:29bc7be3917f9b3da0d7313ff0421bd76d132ed4f17daaa629a286d8c0e9e130",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "question.terminal-block-qty",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "status": "open",
+  "tags": [],
+  "title": "端子排数量怎么算",
+  "type": "question",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

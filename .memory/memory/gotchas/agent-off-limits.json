@@ -1,0 +1,19 @@
+{
+  "anchors": [
+    "AGENTS.md"
+  ],
+  "body_path": "memory/gotchas/agent-off-limits.md",
+  "content_hash": "sha256:cc8846c1c89512ac82ce4d2e14fb9d0462fd0fdaf28520f8df336c1fcbfac43b",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "gotcha.agent-off-limits",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "这些路径不要改",
+  "type": "gotcha",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

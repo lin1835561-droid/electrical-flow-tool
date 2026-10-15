@@ -1,0 +1,21 @@
+{
+  "anchors": [
+    "docs/PHASE4-INTEGRATION.md",
+    "Charter.md"
+  ],
+  "body_path": "memory/features/drawings-and-power.md",
+  "content_hash": "sha256:f0cb9fc98176ca096f8ba9443fac21c98521b2e003243fdf1993e82b7674c9e4",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "feature.drawings-and-power",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "stage": "idea",
+  "status": "active",
+  "tags": [],
+  "title": "电源清单与图纸",
+  "type": "feature",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

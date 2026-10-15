@@ -37,3 +37,9 @@ data/backups/
 data/project.json
 # executor 协议要求：改动文件前先备份为 .bak，备份不入库
 *.bak
+
+.memory/index/
+.memory/exports/
+.memory/recovery/
+.memory/.backup/
+.memory/.lock

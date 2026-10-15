@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:2846c83446cfb199b2293c5d2eb2a1515fef8016ce266664ce5c082d4fdc6a32",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "from": "decision.offline-local",
+  "id": "rel.decision-offline-local-affects-feature-local-project",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.local-project",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

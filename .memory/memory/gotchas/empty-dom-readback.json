@@ -1,0 +1,19 @@
+{
+  "anchors": [
+    "static/js/editor.js"
+  ],
+  "body_path": "memory/gotchas/empty-dom-readback.md",
+  "content_hash": "sha256:d8d085885a613f8465b57c0083f726f5dfd4c2f8ac3b3ab4586b19fad5afb169",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "gotcha.empty-dom-readback",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "不要从空 DOM 把流程读回去",
+  "type": "gotcha",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

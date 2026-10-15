@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:ad33d1c4f8d7554da0bf3f67757b2349715f04d47e26f6c39e27eef232f640cb",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "from": "decision.parts-from-archive",
+  "id": "rel.decision-parts-from-archive-affects-feature-parts-request-list",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.parts-request-list",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

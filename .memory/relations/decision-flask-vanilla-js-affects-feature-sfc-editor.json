@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:5018a8f61aca02d517f487673d338b72408b776176e41c03572779af0b985c4b",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "from": "decision.flask-vanilla-js",
+  "id": "rel.decision-flask-vanilla-js-affects-feature-sfc-editor",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.sfc-editor",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

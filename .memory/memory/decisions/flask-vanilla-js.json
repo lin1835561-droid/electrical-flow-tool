@@ -1,0 +1,21 @@
+{
+  "anchors": [
+    "app.py",
+    "static/js/editor.js",
+    "docs/TECH_STACK.md"
+  ],
+  "body_path": "memory/decisions/flask-vanilla-js.md",
+  "content_hash": "sha256:0c19299b76c6f652a2253f9ee8eff048ccc1dc1fe90dc9ee2833eed6ef0ef6f9",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "decision.flask-vanilla-js",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "栈是 Flask 加原生 JS",
+  "type": "decision",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

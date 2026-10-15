@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:cdac6cef943907124c67f37b8ee4517db9bf0e330c8ffe3e75c1344bdc27bc2f",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "from": "gotcha.linked-cylinder-detection",
+  "id": "rel.gotcha-linked-cylinder-detection-affects-feature-flow-io-count",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.flow-io-count",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

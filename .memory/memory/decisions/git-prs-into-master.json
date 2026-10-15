@@ -1,0 +1,19 @@
+{
+  "anchors": [
+    "AGENTS.md"
+  ],
+  "body_path": "memory/decisions/git-prs-into-master.md",
+  "content_hash": "sha256:c898cf02c13b9919010e2203555cb892ca7b0b6332c4acb125eaaa8fb07063d0",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "decision.git-prs-into-master",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "PR 合进 master",
+  "type": "decision",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

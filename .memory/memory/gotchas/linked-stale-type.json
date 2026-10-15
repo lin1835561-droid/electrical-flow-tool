@@ -1,0 +1,20 @@
+{
+  "anchors": [
+    "core/schema.py",
+    "static/js/executor-io.js"
+  ],
+  "body_path": "memory/gotchas/linked-stale-type.md",
+  "content_hash": "sha256:fdc0b492e4f3c25035c13be56b353952ac20c5ef70e3c32378095097ba141db6",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "gotcha.linked-stale-type",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "关联步上的旧类型会多算 DO",
+  "type": "gotcha",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

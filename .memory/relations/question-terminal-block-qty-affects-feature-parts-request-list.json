@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:084e47067ad018308e7d638c2cbd4a56193c4df165c881d4d42b048a365ea702",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "from": "question.terminal-block-qty",
+  "id": "rel.question-terminal-block-qty-affects-feature-parts-request-list",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.parts-request-list",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}
