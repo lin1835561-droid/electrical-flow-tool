@@ -176,6 +176,8 @@ def _clean_executor(raw: Any) -> dict[str, Any]:
         "device_id": _as_str(r.get("device_id")),
         "type": _as_str(r.get("type")),
         "model": _as_str(r.get("model")),
+        # 没写这个键 = 空。不要用节点名补。
+        "device_name": _as_str(r.get("device_name")).strip(),
         "parameters": _as_dict(r.get("parameters")),
         "control_mode": _as_str(r.get("control_mode")),
     }

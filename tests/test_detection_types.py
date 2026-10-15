@@ -206,7 +206,7 @@ class DetectionMigrationTest(unittest.TestCase):
         self.assertEqual(entry["signal_type"], "DI脉冲")
         self.assertNotIn("device_id", entry)
 
-        self.assertEqual(SCHEMA_VERSION, "1.16")
+        self.assertEqual(SCHEMA_VERSION, "1.17")
 
 
 class DetectionIoRegressionTest(unittest.TestCase):
@@ -224,7 +224,7 @@ class DetectionIoRegressionTest(unittest.TestCase):
         self.assertEqual(raw_flow3["schema_version"], "1.10")
         flow3_nodes = [_normalize_node(node) for node in raw_flow3["nodes"]]
         flow3 = count_linked_executor_io(flow3_nodes)
-        self.assertEqual(flow3["di"], 12)
+        self.assertEqual(flow3["di"], 11)
         self.assertEqual(flow3["do"], 6)
         # 读入迁移不能改磁盘上的旧文件。
         self.assertEqual(json.loads(nodes_path.read_text(encoding="utf-8")), raw_nodes)

@@ -46,7 +46,7 @@ def _step(node_id, type_, **kwargs):
 
 class NewTypeIoTest(unittest.TestCase):
     def test_version_and_legacy_types_are_not_rewritten(self):
-        self.assertEqual(SCHEMA_VERSION, "1.16")
+        self.assertEqual(SCHEMA_VERSION, "1.17")
         cleaned = _clean_executor({
             "device_id": "DV-3",
             "type": "valve",

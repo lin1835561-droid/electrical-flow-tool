@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
-SCHEMA_VERSION = "1.16"
+SCHEMA_VERSION = "1.17"
 
 # v1.10：分支的出线不是二选一，每一条都同时开始。
 PARALLEL_ACTION = "parallel"
@@ -249,6 +249,9 @@ class Executor:
     device_id: str = ""
     type: str = ""
     model: str = ""
+    # v1.17：这一台设备叫什么（取袋气缸 / 移袋气缸 / 取袋吸盘）。空 = 没填。
+    # 不要从步骤名猜。关联步只读根步骤上的这一个，不另存一份。
+    device_name: str = ""
     parameters: dict[str, Any] = field(default_factory=dict)
     control_mode: str = ""  # 气缸等自由字符串；伺服旧数据里常见「脉冲控制」
     # 伺服控制方式 + 勾选 / 电动推杆勾选。空字典 = 未配置（读回来当没有）。
@@ -924,11 +927,26 @@ def _detection_di(node: dict[str, Any]) -> int:
     return sum(1 for item in raw if _detection_counts(item))
 
 
+def _cylinder_link_hides_detections(node: Any, by_id: dict[int, dict[str, Any]]) -> bool:
+    """关联到气缸的步骤不编辑检测。藏起来的、对不上某一端的条目不计 DI。"""
+    if not isinstance(node, dict) or node.get("type") != "step":
+        return False
+    flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
+    related = _as_int(flow.get("related_action_id"))
+    if related is None:
+        return False
+    ref = by_id.get(related)
+    return _is_cylinder_linked(node, ref)
+
+
 def _grouped_detection_di(by_id: dict[int, dict[str, Any]], groups: dict[int, list[int]]) -> int:
     """和以前一样按条计 DI。同一台气缸的同一端只计一次。
 
-    关联步上已经存着的检测不删。和这一台已有的同一端对得上的不再加一次。
-    判断 / 状态反馈关联到加热时，本步检测留着，但不另计 DI（温度到达只看加热上的勾选）。
+    关联步上已经存着的检测不删。
+    同方向沿用、停止、以及等加热温度到达的步骤，整步检测都不另计。
+    气缸的关联步（检测区是藏起来的）：只有对得上这台气缸某一端的才算这台设备的检测，
+    同一端只计一次。对不上的（例如「缩回到位检测」）是这一步自己留下的，不计。
+    检测区还开着的关联步（反方向的非气缸、伺服换了位置）仍按每条计。
     """
     count = 0
     for member_ids in groups.values():
@@ -938,6 +956,7 @@ def _grouped_detection_di(by_id: dict[int, dict[str, Any]], groups: dict[int, li
             node = by_id[node_id]
             if inherits_linked_detection(node) or _is_heater_wait(node, by_id):
                 continue
+            hides = _cylinder_link_hides_detections(node, by_id)
             raw = node.get("detections")
             if not isinstance(raw, list):
                 continue
@@ -945,6 +964,8 @@ def _grouped_detection_di(by_id: dict[int, dict[str, Any]], groups: dict[int, li
                 if not _detection_counts(item):
                     continue
                 end = which_cylinder_end(item, labels)
+                if hides and not end:
+                    continue
                 if end:
                     if end in seen_ends:
                         continue
@@ -1012,8 +1033,11 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
     勾选类（伺服、电动推杆）和 v1.15 的公式类型把组内各步取并集，每个点只计一次。
     输送机、阀、指示灯、急停仍是每台 1 个 DO。气缸单电控 1 个 DO，双电控 2 个，并计入 cylinder_valve_do。
 
-    检测元件：反方向各计各的。同方向且沿用对方检测时，本步的 detections[] 不另计 DI
-    （数据还在节点上）。停止（stop）这一步的检测也不另计。没填动作方向的旧数据仍按每条反馈各计。
+    检测元件：反方向各计各的，但气缸关联步除外——检测区藏起来之后，
+    只有对得上某一端的才算这台设备的检测，对不上的存着不计。
+    同方向且沿用对方检测时，本步的 detections[] 不另计 DI
+    （数据还在节点上）。停止（stop）这一步的检测也不另计。没填动作方向的旧数据仍按每条反馈各计，
+    气缸关联步上对不上端的那条同样不计。
     气缸自动生成的伸出/缩回检测（cylinder_end）在同一台里只计一次，不和勾选再加一遍。
     停止步上的勾选仍并进这一台，不会因为多了一步就再加一套点。
 
@@ -1234,7 +1258,56 @@ def _strip_end_words(text: str, labels: dict[str, str]) -> str:
     return out
 
 
-def _device_name(devices: Any, device_id: str) -> str:
+def executor_device_name(executor: Any) -> str:
+    """执行器上填的器件名称。没填或不是字符串 = 空。不从步骤名猜。"""
+    if not isinstance(executor, dict):
+        return ""
+    name = executor.get("device_name")
+    return name.strip() if isinstance(name, str) else ""
+
+
+def root_node(nodes: Any, node: Any) -> Any:
+    """顺着 related_action_id 走到没有再关联的那一步。环或断链停在当前步。"""
+    if not isinstance(nodes, list) or not isinstance(node, dict):
+        return node
+    by_id: dict[int, dict[str, Any]] = {}
+    for item in nodes:
+        if not isinstance(item, dict):
+            continue
+        node_id = _as_int(item.get("node_id"))
+        if node_id is not None:
+            by_id[node_id] = item
+    current = node
+    seen: set[int] = set()
+    while isinstance(current, dict):
+        node_id = _as_int(current.get("node_id"))
+        if node_id is None or node_id in seen:
+            break
+        seen.add(node_id)
+        flow = current.get("flow") if isinstance(current.get("flow"), dict) else {}
+        related = _as_int(flow.get("related_action_id"))
+        if related is None or related not in by_id or related == node_id:
+            break
+        current = by_id[related]
+    return current
+
+
+def root_device_name(nodes: Any, node: Any) -> str:
+    """这一台的器件名称，只认根步骤上填的那一个。关联步自己存的名字不采用。"""
+    root = root_node(nodes, node)
+    if not isinstance(root, dict):
+        return ""
+    raw = root.get("executors")
+    if not isinstance(raw, list):
+        return ""
+    for executor in raw:
+        name = executor_device_name(executor)
+        if name:
+            return name
+    return ""
+
+
+def _library_device_name(devices: Any, device_id: str) -> str:
     if not device_id or not isinstance(devices, list):
         return ""
     for dev in devices:
@@ -1249,18 +1322,22 @@ def cylinder_alias_prefix(
     executor: Any,
     labels: Optional[dict[str, str]] = None,
     devices: Any = None,
+    nodes: Any = None,
 ) -> str:
-    """到位别名的前缀。器件名或像名字的型号优先于步骤名。零件号不当前缀。"""
+    """到位别名的前缀。填了器件名称就用它。已有别名不在这里改。"""
     use = labels or dict(CYLINDER_END_DEFAULT)
     ex = executor if isinstance(executor, dict) else {}
+    named = root_device_name(nodes, node) or executor_device_name(ex)
     device_id = ex.get("device_id") if isinstance(ex.get("device_id"), str) else ""
-    device_name = _device_name(devices, device_id.strip())
+    library_name = _library_device_name(devices, device_id.strip())
     model = ex.get("model").strip() if isinstance(ex.get("model"), str) else ""
     step = ""
     if isinstance(node, dict) and isinstance(node.get("name"), str):
         step = node["name"].strip()
-    if device_name and _has_cjk(device_name):
-        picked = device_name
+    if named:
+        picked = named
+    elif library_name and _has_cjk(library_name):
+        picked = library_name
     elif model and _has_cjk(model):
         picked = model
     else:
@@ -1274,10 +1351,11 @@ def cylinder_end_alias(
     executor: Any,
     end: str,
     devices: Any = None,
+    nodes: Any = None,
 ) -> str:
     labels = cylinder_end_labels(executor)
     name = labels.get(end) or CYLINDER_END_DEFAULT.get(end, "")
-    return cylinder_alias_prefix(node, executor, labels, devices) + name + "到位"
+    return cylinder_alias_prefix(node, executor, labels, devices, nodes) + name + "到位"
 
 
 def _cylinder_source_label(executor: Any) -> str:
@@ -1394,7 +1472,7 @@ def linked_wait_text(nodes: Any, node: Any, devices: Any = None) -> str:
     end = _other_end(anchor) if direction == "reverse" else anchor
     alias = _find_end_alias(nodes, node_id, end, labels)
     if not alias:
-        alias = cylinder_end_alias(ref or node, cylinder, end, devices)
+        alias = cylinder_end_alias(ref or node, cylinder, end, devices, nodes)
     return "等待：" + alias + "（来自气缸 " + source + "）"
 
 
@@ -1422,7 +1500,7 @@ def ensure_cylinder_end_detection(nodes: Any, node_id: int, end: str, devices: A
         for item in raw:
             if detection_is_cylinder_end(item, end, labels):
                 return False
-    alias = cylinder_end_alias(target, cylinder, end, devices)
+    alias = cylinder_end_alias(target, cylinder, end, devices, nodes)
     detection = normalize_detection({
         "type": "磁性开关",
         "signal_alias": alias,

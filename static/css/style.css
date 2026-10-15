@@ -267,6 +267,10 @@ html, body {
   border-color: var(--accent);
 }
 
+.properties-panel input[readonly] {
+  color: var(--text-2);
+}
+
 .properties-panel button {
   width: 100%;
   margin-top: 10px;
