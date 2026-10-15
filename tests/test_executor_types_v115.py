@@ -46,7 +46,7 @@ def _step(node_id, type_, **kwargs):
 
 class NewTypeIoTest(unittest.TestCase):
     def test_version_and_legacy_types_are_not_rewritten(self):
-        self.assertEqual(SCHEMA_VERSION, "1.15")
+        self.assertEqual(SCHEMA_VERSION, "1.16")
         cleaned = _clean_executor({
             "device_id": "DV-3",
             "type": "valve",
@@ -79,7 +79,7 @@ class NewTypeIoTest(unittest.TestCase):
         )
         self.assertEqual(
             count_executor_io({"type": "vfd", "spec": {"speed_mode": "multi", "reversible": True, "fault_signal": True}}),
-            {"di": 1, "do": 3, "hs_di": 0, "hs_do": 0},
+            {"di": 1, "do": 4, "hs_di": 0, "hs_do": 0},
         )
         self.assertEqual(
             count_executor_io({"type": "vfd", "spec": {"speed_mode": "comm", "reversible": True, "fault_signal": True}}),
@@ -203,7 +203,7 @@ class CylinderEndTest(unittest.TestCase):
         self.assertEqual(len(nodes[0]["detections"]), 1)
         self.assertTrue(ensure_cylinder_end_detection(nodes, 2, "retract"))
         self.assertEqual(nodes[1]["detections"][0]["type"], "磁性开关")
-        self.assertEqual(nodes[1]["detections"][0]["signal_alias"], "取袋气缸上升缩回到位")
+        self.assertEqual(nodes[1]["detections"][0]["signal_alias"], "取袋气缸缩回到位")
         self.assertEqual(nodes[1]["detections"][0]["cylinder_end"], "retract")
         self.assertFalse(ensure_cylinder_end_detection(nodes, 1, "retract"))
         self.assertEqual(len(nodes[1]["detections"]), 1)
@@ -326,7 +326,7 @@ must(toggleCylinderEnd(nodes[0], "extend", true).length === 0, "manual extend is
 must(nodes[0].detections.length === 1, "still one extend detection");
 must(toggleCylinderEnd(nodes[0], "retract", true).length === 1, "retract is created");
 must(nodes[0].detections[1].cylinder_end === "retract", "auto detection is marked");
-must(nodes[0].detections[1].signal_alias === "取袋气缸下降缩回到位", "name uses the step");
+must(nodes[0].detections[1].signal_alias === "取袋气缸缩回到位", "prefix drops the direction word");
 must(toggleCylinderEnd(nodes[1], "retract", true).length === 0, "linked step does not add another");
 const kept = normalizeExecutorItem({ type: "valve", device_id: "DV-3", model: "SY", control_mode: "单电控", spec: { power: "不要丢" } });
 must(kept.type === "valve" && kept.device_id === "DV-3" && kept.spec.power === "不要丢", "legacy row keeps device id and hidden spec");

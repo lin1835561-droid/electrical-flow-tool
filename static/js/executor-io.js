@@ -77,7 +77,7 @@
       var vfdDo = 0;
       if (speed !== "comm") {
         vfdDo = specFlag(ex, "reversible") ? 2 : 1;
-        if (speed === "multi") vfdDo += 1;
+        if (speed === "multi") vfdDo += 2;
       }
       return { di: fault, do: vfdDo, hs_di: 0, hs_do: 0 };
     }
@@ -90,7 +90,12 @@
       };
     }
     if (type === "heater") {
-      return { di: 0, do: specText(ex, "temp_control") === "meter" ? 0 : 1, hs_di: 0, hs_do: 0 };
+      return {
+        di: specFlag(ex, "temp_reached") ? 1 : 0,
+        do: specText(ex, "temp_control") === "meter" ? 0 : 1,
+        hs_di: 0,
+        hs_do: 0
+      };
     }
     if (type === "stepper") {
       return { di: specFlag(ex, "home") ? 1 : 0, do: 2, hs_di: 0, hs_do: 1 };
