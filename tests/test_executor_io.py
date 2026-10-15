@@ -158,7 +158,7 @@ class BagMachineReadableTest(unittest.TestCase):
             count_executor_io(executor),
             {"di": 0, "do": 1, "hs_di": 0, "hs_do": 1},
         )
-        self.assertEqual(SCHEMA_VERSION, "1.16")
+        self.assertEqual(SCHEMA_VERSION, "1.17")
         self.assertIsNone(executor.get("motion"))
         raw_text = (ROOT / "data" / "nodes.json").read_text(encoding="utf-8")
         self.assertNotIn("duration_ms", raw_text)
@@ -330,6 +330,8 @@ class LinkedExecutorIoTest(unittest.TestCase):
         self.assertEqual(got["devices"], 2)
         self.assertEqual(got["do"], 2)
         self.assertEqual(got["cylinder_valve_do"], 2)
+        # #18 没填方向。别名「再次到位」对不上端，按旧口径每条计。数据留着。
+        self.assertEqual(nodes[2]["detections"][0]["signal_alias"], "再次到位")
         self.assertEqual(got["di"], 2)
 
     def test_linked_legacy_pulse_servos_are_one_high_speed_do(self):
@@ -688,7 +690,7 @@ must(commitSrc.indexOf("syncNodeAll") >= 0 && commitSrc.indexOf("debouncedSync")
 class SchemaVersionUpgradeTest(unittest.TestCase):
     def test_editor_export_writes_the_current_version_constant(self):
         text = (ROOT / "static" / "js" / "editor.js").read_text(encoding="utf-8")
-        self.assertIn('const SCHEMA_VERSION = "1.16";', text)
+        self.assertIn('const SCHEMA_VERSION = "1.17";', text)
         self.assertIn("schema_version: SCHEMA_VERSION", text)
         self.assertNotIn('schema_version: project.schema_version', text)
 
@@ -709,11 +711,11 @@ class SchemaVersionUpgradeTest(unittest.TestCase):
                 loaded = load_project_file()
             finally:
                 config.PROJECT_JSON = old
-            self.assertEqual(loaded["schema_version"], "1.16")
+            self.assertEqual(loaded["schema_version"], "1.17")
             self.assertEqual(loaded["project"]["name"], "__t_proj__")
             self.assertEqual(loaded["manual_additions"][0]["name"], "灯")
             saved = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(saved["schema_version"], "1.16")
+            self.assertEqual(saved["schema_version"], "1.17")
             self.assertEqual(saved["project"]["equipment_name"], "__t_eq__")
 
     def test_old_node_keeps_direction_and_branch_lists_every_target(self):

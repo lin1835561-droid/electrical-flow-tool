@@ -28,7 +28,7 @@ const SNAP = 20;           // 吸附网格步长
 const TYPE_NAMES = { step: "步骤", merge: "汇合", branch: "分支", end: "结束", decision: "判断" };
 const ACTION_NAMES = { on_success: "成功", on_fail: "失败", parallel: "同时" };
 // 导出文件的版本号。不要抄工程文件里的旧号（曾经一直停在 1.6）。
-const SCHEMA_VERSION = "1.16";
+const SCHEMA_VERSION = "1.17";
 
 // ====== 工具函数 ======
 function findNode(id) {
@@ -1409,12 +1409,24 @@ function refreshRelatedActionHint(n) {
   if (cur === null || cur === undefined) {
     hint.className = "related-action-hint";
     hint.textContent = "选前面已经做过的一步。这一步和它算同一台设备，类型、型号、控制方式会跟着带过来。哪种执行机构都能选。";
+    refreshInheritedDeviceName(n);
     return;
   }
   const ref = findNode(cur);
   hint.className = "related-action-hint hint-notice";
-  hint.textContent = "与 " + flowTargetLabel(cur) + " 为同一台。"
+  hint.textContent = "与 " + flowTargetLabel(cur) + " 为同一台。器件名称在前面那一步填写，这里只显示。"
     + (ref ? "" : " 原来那一步已经不在了，请重新选，或改回「无」。");
+  refreshInheritedDeviceName(n);
+}
+
+function refreshInheritedDeviceName(n) {
+  const box = document.getElementById("inherited-device-name");
+  const input = document.getElementById("inherited-device-name-input");
+  if (!box) return;
+  const linked = isLinkedNode(n);
+  showEl(box, linked);
+  if (!input || !linked) return;
+  input.value = rootDeviceName(n);
 }
 
 function directionHintText(direction, offerStop) {
@@ -2732,6 +2744,7 @@ function normalizeExecutorItem(raw) {
     device_id: asStr(r.device_id),
     type: asStr(r.type),
     model: asStr(r.model),
+    device_name: asStr(r.device_name).trim(),
     parameters: asPlainDict(r.parameters),
     control_mode: asStr(r.control_mode)
   };
@@ -4056,8 +4069,39 @@ function stripEndWords(text, labels) {
   return out;
 }
 
+function executorDeviceName(executor) {
+  return asStr(executor && executor.device_name).trim();
+}
+
+function rootNodeOf(node) {
+  const seen = {};
+  let current = node;
+  while (current && current.flow) {
+    const id = current.node_id;
+    if (id !== undefined && id !== null && seen[id]) break;
+    if (id !== undefined && id !== null) seen[id] = true;
+    const related = current.flow.related_action_id;
+    if (related === null || related === undefined || related === "") break;
+    const next = findNode(related);
+    if (!next || next === current) break;
+    current = next;
+  }
+  return current;
+}
+
+function rootDeviceName(node) {
+  const root = rootNodeOf(node);
+  const list = (root && root.executors) || [];
+  for (let i = 0; i < list.length; i++) {
+    const name = executorDeviceName(list[i]);
+    if (name) return name;
+  }
+  return "";
+}
+
 function cylinderAliasPrefix(node, executor, labels) {
   const ex = executor || {};
+  const named = rootDeviceName(node) || executorDeviceName(ex);
   let deviceName = "";
   if (typeof deviceById === "function") {
     const dev = deviceById(ex.device_id);
@@ -4065,8 +4109,9 @@ function cylinderAliasPrefix(node, executor, labels) {
   }
   const model = asStr(ex.model).trim();
   const step = asStr(node && node.name).trim();
-  const picked = (deviceName && hasCjk(deviceName)) ? deviceName
-    : ((model && hasCjk(model)) ? model : step);
+  const picked = named ? named
+    : ((deviceName && hasCjk(deviceName)) ? deviceName
+      : ((model && hasCjk(model)) ? model : step));
   return stripEndWords(picked, labels) || "气缸";
 }
 
@@ -4367,6 +4412,7 @@ function buildExecCard(item, index) {
   const n = findNode(selectedNodeId);
   card.appendChild(typeField("exec", executorTypeOptions(item.type), item.type, STORE_KEY_EXEC_TYPES));
   card.appendChild(customTypeField("exec", item.type, typeSelIsCustom(card)));
+  card.appendChild(textField("器件名称", "device_name", item.device_name, "如 取袋气缸 / 移袋气缸 / 取袋吸盘", "device-name"));
   card.appendChild(legacyTypeNote());
   card.appendChild(textField("型号", "model", item.model, "如 SMC CXSP20-xx", "model"));
   card.appendChild(selectField("控制模式", "control_mode", [
@@ -4594,10 +4640,12 @@ function collectExecutors(prev) {
     // 引用器件的下拉已经拿掉。旧文件里的 device_id 和镜像字段留着，不在这里清掉。
     const spec = collectSpec(card, priorItem);
     const fields = collectFields(card, priorItem);
+    const nameInput = card.querySelector('[data-field="device_name"]');
     const item = {
       device_id: asStr(priorItem.device_id).trim(),
       type: currentExecTypeOfCard(card, priorItem.type),
       model: cardFieldValue(card, "model").trim(),
+      device_name: nameInput ? asStr(nameInput.value).trim() : asStr(priorItem.device_name).trim(),
       parameters: collectParams(card.querySelector('[data-params="1"]'), priorItem.parameters),
       control_mode: cardFieldValue(card, "control_mode")
     };

@@ -234,7 +234,7 @@ class CylinderEndMigrationTest(unittest.TestCase):
 
 
 class Flow3BaselineTest(unittest.TestCase):
-    def test_flow3_stays_di_12_do_6_without_dual_solenoid(self):
+    def test_flow3_stays_di_12_do_6(self):
         raw = json.loads((ROOT / "tests" / "fixtures" / "flow3_v110.json").read_text(encoding="utf-8"))
         modes = []
         for node in raw["nodes"]:
@@ -249,7 +249,7 @@ class Flow3BaselineTest(unittest.TestCase):
         counted = count_linked_executor_io([_normalize_node(node) for node in raw["nodes"]])
         self.assertEqual(counted["di"], 12)
         self.assertEqual(counted["do"], 6)
-        self.assertEqual(SCHEMA_VERSION, "1.16")
+        self.assertEqual(SCHEMA_VERSION, "1.17")
 
 
 class JsV116Test(unittest.TestCase):
