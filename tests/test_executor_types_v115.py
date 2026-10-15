@@ -189,6 +189,64 @@ class NewTypeIoTest(unittest.TestCase):
         self.assertEqual(custom["devices"], 1)
 
 
+class LinkedTypeFollowsRootTest(unittest.TestCase):
+    def test_stale_valve_linked_to_vacuum_is_one_device(self):
+        root = _step(6, "vacuum", name="取袋吸盘动作2S")
+        root["executors"][0]["device_name"] = "取袋吸盘"
+        linked = _step(22, "valve", related=6, direction="reverse", name="取袋吸盘松开", control_mode="单电控")
+        nodes = [root, linked]
+        got = count_linked_executor_io(nodes)
+        self.assertEqual(linked["executors"][0]["type"], "valve")
+        self.assertEqual(got["devices"], 1)
+        self.assertEqual(got["do"], 1)
+        self.assertEqual(got["di"], 0)
+        self.assertEqual(got["cylinder_valve_do"], 0)
+
+        with_break = _step(6, "vacuum", spec={"vacuum_break": True}, name="吸住")
+        release = _step(22, "valve", related=6, direction="reverse", name="松开")
+        self.assertEqual(count_linked_executor_io([with_break, release])["do"], 2)
+        self.assertEqual(count_linked_executor_io([with_break, release])["devices"], 1)
+
+    def test_chain_follows_root_and_stale_cylinder_detection_counts_once_per_end(self):
+        chain = [
+            _step(5, "vacuum", name="吸"),
+            _step(10, "valve", related=5, direction="reverse", name="中间"),
+            _step(30, "cylinder", related=10, direction="reverse", name="松开"),
+        ]
+        got = count_linked_executor_io(chain)
+        self.assertEqual(chain[2]["executors"][0]["type"], "cylinder")
+        self.assertEqual(got["devices"], 1)
+        self.assertEqual(got["do"], 1)
+        self.assertEqual(got["cylinder_valve_do"], 0)
+
+        nodes = [
+            _step(5, "cylinder", name="伸出", detections=[{
+                "type": "磁性开关",
+                "signal_alias": "伸出到位",
+                "signal_type": "DI常开",
+            }]),
+            _step(10, "valve", related=5, direction="reverse", name="缩回", control_mode="双电控", detections=[
+                {"type": "磁性开关", "signal_alias": "缩回到位检测", "signal_type": "DI常开"},
+                {"type": "磁性开关", "signal_alias": "另一条缩回到位检测", "signal_type": "DI常开"},
+            ]),
+        ]
+        stored = json.loads(json.dumps(nodes[1]["detections"]))
+        counted = count_linked_executor_io(nodes)
+        self.assertEqual(nodes[1]["detections"], stored)
+        self.assertEqual(nodes[1]["executors"][0]["type"], "valve")
+        self.assertEqual(counted["devices"], 1)
+        self.assertEqual(counted["do"], 1)
+        self.assertEqual(counted["cylinder_valve_do"], 1)
+        self.assertEqual(counted["di"], 2)
+
+    def test_flow3_stays_di_12_do_6(self):
+        raw = json.loads((ROOT / "tests" / "fixtures" / "flow3_v110.json").read_text(encoding="utf-8"))
+        nodes = [_normalize_node(node) for node in raw["nodes"]]
+        got = count_linked_executor_io(nodes)
+        self.assertEqual(got["di"], 12)
+        self.assertEqual(got["do"], 6)
+
+
 class CylinderEndTest(unittest.TestCase):
     def test_checkbox_does_not_duplicate_or_double_count(self):
         nodes = [
@@ -351,3 +409,71 @@ must(normalizeMotion(vel).target === 9, "velocity data keeps the hidden target")
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+
+
+class LinkedTypeEditorTest(unittest.TestCase):
+    def test_linked_step_stores_the_root_type(self):
+        script = r"""
+const fs = require("fs");
+const vm = require("vm");
+const context = {
+  console, setTimeout, clearTimeout,
+  document: {
+    readyState: "loading",
+    addEventListener() {},
+    getElementById() { return null; },
+    querySelector() { return null; },
+    createElement() { return { style: {}, appendChild() {}, setAttribute() {}, classList: { toggle() {} } }; }
+  }
+};
+context.window = context;
+context.globalThis = context;
+vm.createContext(context);
+vm.runInContext(fs.readFileSync("static/js/executor-io.js", "utf8"), context);
+vm.runInContext(fs.readFileSync("static/js/editor.js", "utf8") + `
+function must(cond, label) {
+  if (!cond) { console.error(label); process.exit(1); }
+}
+nodes = [
+  { node_id: 6, name: "取袋吸盘动作2S", type: "step", function: "actuator_output",
+    executors: [{ type: "vacuum", device_name: "取袋吸盘" }],
+    detections: [], flow: { related_action_id: null, action_direction: null } },
+  { node_id: 10, name: "中间", type: "step", function: "actuator_output",
+    executors: [{ type: "valve", model: "留下" }],
+    detections: [], flow: { related_action_id: 6, action_direction: "reverse" } },
+  { node_id: 22, name: "取袋吸盘松开", type: "step", function: "actuator_output",
+    executors: [{ type: "valve" }],
+    detections: [], flow: { related_action_id: 6, action_direction: "reverse" } },
+  { node_id: 30, name: "再松开", type: "step", function: "actuator_output",
+    executors: [{ type: "cylinder" }],
+    detections: [{ type: "磁性开关", signal_alias: "不要删", signal_type: "DI常开" }],
+    flow: { related_action_id: 10, action_direction: "reverse" } }
+];
+must(followedExecType(nodes[2]) === "vacuum", "shown type follows #6 before the stored type is rewritten");
+must(followedExecType(nodes[3]) === "vacuum", "chain #30 -> #10 -> #6");
+must(isCylinderLinkedNode(nodes[3]) === false, "stale cylinder does not open cylinder panels");
+const linkedRule = sectionRuleFor(nodes[2]);
+must(linkedRule.exec === false && linkedRule.related === true && linkedRule.direction === true, "linked step still hides the executor card");
+const changed = alignLinkedExecutorTypes();
+must(changed.indexOf(22) >= 0 && changed.indexOf(30) >= 0 && changed.indexOf(10) >= 0, "stale steps are saved");
+must(nodes[0].executors[0].type === "vacuum" && nodes[0].executors[0].device_name === "取袋吸盘", "root stays");
+must(nodes[1].executors[0].type === "vacuum" && nodes[1].executors[0].model === "留下", "only the type is rewritten");
+must(nodes[2].executors[0].type === "vacuum", "#22 stores the root type");
+must(nodes[3].executors[0].type === "vacuum", "#30 stores the root type");
+must(nodes[3].detections[0].signal_alias === "不要删", "detections stay");
+must(nodes[3].flow.action_direction === "reverse" && nodes[3].flow.related_action_id === 10, "link fields stay");
+must(alignLinkedExecutorTypes().length === 0, "a second pass does not rewrite again");
+must(healLinkedExecutorTypes && syncNodeAll, "load path can save through syncNodeAll");
+`, context);
+"""
+        result = subprocess.run(
+            ["node", "-e", script],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        editor = (ROOT / "static/js/editor.js").read_text(encoding="utf-8")
+        self.assertIn("healLinkedExecutorTypes();", editor)
+        self.assertIn("syncNodeAll(id)", editor)

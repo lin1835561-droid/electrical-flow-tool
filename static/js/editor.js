@@ -271,6 +271,7 @@ async function loadNodes() {
       return normalizeNodeItems(n);
     });
     assignAutoLayout(nodes);
+    healLinkedExecutorTypes();
     render();
     setStatus(nodes.length ? ("已加载 " + nodes.length + " 个节点") : "就绪");
   } catch (err) {
@@ -1338,8 +1339,18 @@ function firstExecType(node) {
   return (e && e.type) ? e.type : "";
 }
 
+// 关联步的类型跟着链尾。链断了或自己就是链尾时，用自己存的类型。
+function followedExecType(node) {
+  const root = rootNodeOf(node);
+  if (root && root !== node) {
+    const rootType = firstExecType(root);
+    if (rootType) return rootType;
+  }
+  return firstExecType(node);
+}
+
 function relatedActionTypeTag(node) {
-  const t = firstExecType(node);
+  const t = followedExecType(node);
   if (!t) return "还没填执行机构";
   return executorTypeText(t) || t;
 }
@@ -1358,12 +1369,12 @@ function describeExec(e) {
 // 已填执行机构的排前面；当前这一步已经有类型时，同类型再靠前。
 // 没填执行机构的也留在列表里，选中后由 applyRelatedAction 说明为什么不行。
 function relatedActionCandidates(selfId) {
-  const selfType = firstExecType(findNode(selfId));
+  const selfType = followedExecType(findNode(selfId));
   return nodes.filter(function (x) {
     return x.node_id !== selfId && (x.type === "step" || x.type === "branch");
   }).sort(function (a, b) {
     function rank(node) {
-      const t = firstExecType(node);
+      const t = followedExecType(node);
       if (!t) return 2;
       if (selfType && t === selfType) return 0;
       return 1;
@@ -1413,8 +1424,9 @@ function refreshRelatedActionHint(n) {
     return;
   }
   const ref = findNode(cur);
+  const typeName = executorTypeText(followedExecType(n)) || "未填类型";
   hint.className = "related-action-hint hint-notice";
-  hint.textContent = "与 " + flowTargetLabel(cur) + " 为同一台。器件名称在前面那一步填写，这里只显示。"
+  hint.textContent = "与 " + flowTargetLabel(cur) + " 为同一台（" + typeName + "）。器件名称在前面那一步填写，这里只显示。"
     + (ref ? "" : " 原来那一步已经不在了，请重新选，或改回「无」。");
   refreshInheritedDeviceName(n);
 }
@@ -1470,7 +1482,9 @@ function applyRelatedAction(n, refId) {
   const ref = findNode(refId);
   if (!ref) { showToast("关联失败：节点 #" + refId + " 不存在", "error"); return false; }
 
-  const refExec = firstExecOf(ref);
+  const root = rootNodeOf(ref);
+  const rootExec = firstExecOf(root);
+  const refExec = (rootExec && rootExec.type) ? rootExec : firstExecOf(ref);
   if (!refExec || !refExec.type) {
     showToast("#" + refId + " " + (ref.name || "") + " 还没填执行机构，没法当成同一台设备。", "error");
     return false;
@@ -2946,6 +2960,9 @@ function isLinkedNode(node) {
 }
 
 function asksPositionQuestion(node) {
+  if (node && node.type === "step" && isLinkedNode(node)) {
+    return !!POSITION_QUESTION_TYPES[followedExecType(node)];
+  }
   const list = (node && node.executors) || [];
   for (let i = 0; i < list.length; i++) {
     if (list[i] && POSITION_QUESTION_TYPES[list[i].type]) return true;
@@ -2954,6 +2971,9 @@ function asksPositionQuestion(node) {
 }
 
 function asksMotionQuestion(node) {
+  if (node && node.type === "step" && isLinkedNode(node)) {
+    return !!MOTION_TYPES[followedExecType(node)];
+  }
   const list = (node && node.executors) || [];
   for (let i = 0; i < list.length; i++) {
     if (list[i] && MOTION_TYPES[list[i].type]) return true;
@@ -2962,17 +2982,12 @@ function asksMotionQuestion(node) {
 }
 
 function offersStopDirection(node) {
-  function hit(item) {
-    const list = (item && item.executors) || [];
-    for (let i = 0; i < list.length; i++) {
-      if (list[i] && STOP_DIRECTION_TYPES[list[i].type]) return true;
-    }
-    return false;
+  if (node && isLinkedNode(node)) return !!STOP_DIRECTION_TYPES[followedExecType(node)];
+  const list = (node && node.executors) || [];
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] && STOP_DIRECTION_TYPES[list[i].type]) return true;
   }
-  if (hit(node)) return true;
-  if (!node || !node.flow) return false;
-  const ref = findNode(node.flow.related_action_id);
-  return !!(ref && ref !== node && hit(ref));
+  return false;
 }
 
 // 下拉里的「停止」：伺服和电动推杆才出现。已经存成 stop 的旧值仍显示，避免看起来像被清掉。
@@ -4011,9 +4026,11 @@ function detectionIsCylinderEnd(item, end, labels) {
 }
 
 function componentCylinder(node) {
+  if (node && isLinkedNode(node) && followedExecType(node) !== "cylinder") return null;
   const group = cylinderComponentOf(nodes, node);
   let chosen = null;
   for (let i = 0; i < group.length; i++) {
+    if (isLinkedNode(group[i]) && followedExecType(group[i]) !== "cylinder") continue;
     const list = group[i].executors || [];
     for (let j = 0; j < list.length; j++) {
       if (!list[j] || list[j].type !== "cylinder") continue;
@@ -4099,6 +4116,30 @@ function rootDeviceName(node) {
   return "";
 }
 
+// 关联步存的类型改成链尾的类型。只改 type，检测和方向留着。返回改过的 node_id。
+function alignLinkedExecutorTypes() {
+  const changed = [];
+  nodes.forEach(function (node) {
+    if (!node || node.type !== "step" || !isLinkedNode(node)) return;
+    const root = rootNodeOf(node);
+    if (!root || root === node) return;
+    const rootType = firstExecType(root);
+    if (!rootType || !Array.isArray(node.executors)) return;
+    let dirty = false;
+    node.executors.forEach(function (ex) {
+      if (!ex || !ex.type || ex.type === rootType) return;
+      ex.type = rootType;
+      dirty = true;
+    });
+    if (dirty) changed.push(node.node_id);
+  });
+  return changed;
+}
+
+function healLinkedExecutorTypes() {
+  alignLinkedExecutorTypes().forEach(function (id) { syncNodeAll(id); });
+}
+
 function cylinderAliasPrefix(node, executor, labels) {
   const ex = executor || {};
   const named = rootDeviceName(node) || executorDeviceName(ex);
@@ -4166,16 +4207,13 @@ function anchorCylinderEnd(node, labels) {
 
 function isCylinderLinkedNode(node) {
   if (!node || node.type !== "step" || !isLinkedNode(node)) return false;
-  if (firstExecType(node) === "cylinder") return true;
-  const ref = findNode(node.flow.related_action_id);
-  return firstExecType(ref) === "cylinder";
+  return followedExecType(node) === "cylinder";
 }
 
 function isHeaterWaitNode(node) {
   if (!node || !isLinkedNode(node)) return false;
   if (node.type !== "decision" && node.function !== "status_feedback") return false;
-  const ref = findNode(node.flow.related_action_id);
-  return firstExecType(ref) === "heater";
+  return firstExecType(rootNodeOf(node)) === "heater";
 }
 
 function heaterDisplayName(node) {
@@ -4744,7 +4782,12 @@ function onCardTypeChanged(kind, card) {
     }
     applyDetectionDetails(card, currentDetectTypeOfCard(card, item ? item.type : ""));
   }
-  if (kind === "exec") refreshMotionSection();
+  if (kind === "exec") {
+    refreshMotionSection();
+    alignLinkedExecutorTypes().forEach(function (id) {
+      if (id !== n.node_id) syncNodeAll(id);
+    });
+  }
   debouncedSync(n.node_id);
 }
 
