@@ -927,6 +927,55 @@ def _detection_di(node: dict[str, Any]) -> int:
     return sum(1 for item in raw if _detection_counts(item))
 
 
+def _index_nodes(nodes: Any) -> dict[int, dict[str, Any]]:
+    by_id: dict[int, dict[str, Any]] = {}
+    if not isinstance(nodes, list):
+        return by_id
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        node_id = _as_int(node.get("node_id"))
+        if node_id is not None:
+            by_id[node_id] = node
+    return by_id
+
+
+def _link_root(node: Any, by_id: dict[int, dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """顺着关联走到链尾。这一步自己就是链尾、或没有关联 → None。"""
+    if not isinstance(node, dict) or not by_id:
+        return None
+    root = root_node(list(by_id.values()), node)
+    if not isinstance(root, dict) or root is node:
+        return None
+    return root
+
+
+def _first_exec_type(node: Any) -> str:
+    if not isinstance(node, dict):
+        return ""
+    for executor in _typed_executors(node):
+        type_ = executor.get("type")
+        if isinstance(type_, str) and type_:
+            return type_
+    return ""
+
+
+def _counted_executor(node: Any, executor: dict[str, Any], by_id: dict[int, dict[str, Any]]) -> dict[str, Any]:
+    """关联步按链尾的类型计点。不改节点上存着的类型。"""
+    root = _link_root(node, by_id)
+    if root is None:
+        return executor
+    followed = _first_exec_type(root)
+    own = executor.get("type") if isinstance(executor.get("type"), str) else ""
+    if not followed or followed == own:
+        return executor
+    copied = dict(executor)
+    copied["type"] = followed
+    if followed == "cylinder":
+        copied["control_mode"] = ""
+    return copied
+
+
 def _cylinder_link_hides_detections(node: Any, by_id: dict[int, dict[str, Any]]) -> bool:
     """关联到气缸的步骤不编辑检测。已经存着的检测按这一台的端来计，不删。"""
     if not isinstance(node, dict) or node.get("type") != "step":
@@ -936,7 +985,7 @@ def _cylinder_link_hides_detections(node: Any, by_id: dict[int, dict[str, Any]])
     if related is None:
         return False
     ref = by_id.get(related)
-    return _is_cylinder_linked(node, ref)
+    return _is_cylinder_linked(node, ref, by_id)
 
 
 def _linked_cylinder_implied_end(
@@ -984,7 +1033,7 @@ def _grouped_detection_di(by_id: dict[int, dict[str, Any]], groups: dict[int, li
                 continue
             flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
             hides = _cylinder_link_hides_detections(node, by_id)
-            if inherits_linked_detection(node) and (
+            if inherits_linked_detection(node, list(by_id.values())) and (
                 flow.get("action_direction") == "stop" or not hides
             ):
                 continue
@@ -1039,12 +1088,13 @@ def plain_output_points(type_: str, executors: list[dict[str, Any]]) -> tuple[in
     return 1, 0
 
 
-def inherits_linked_detection(node: Any) -> bool:
+def inherits_linked_detection(node: Any, nodes: Any = None) -> bool:
     """这一步的检测是不是沿用被关联步骤的，因而不另计 DI。
 
     只藏不删：调用方跳过计数即可，不要清掉本步的 detections[]。
     没写 action_direction 的旧数据返回 False，检测仍按每条各计（v1.8 口径）。
     action_direction 为 stop 时也返回 True：停止步不另计检测，不管 same_position。
+    传入 nodes 时，关联步按链尾的类型判断要不要问同一位置。
     """
     if not isinstance(node, dict):
         return False
@@ -1056,10 +1106,18 @@ def inherits_linked_detection(node: Any) -> bool:
     if flow.get("action_direction") != "same":
         return False
     types = []
-    for executor in _typed_executors(node):
-        type_ = executor.get("type") if isinstance(executor.get("type"), str) else ""
-        if type_:
-            types.append(type_)
+    by_id = _index_nodes(nodes) if nodes is not None else {}
+    if by_id:
+        root = _link_root(node, by_id)
+        if root is not None:
+            followed = _first_exec_type(root)
+            if followed:
+                types.append(followed)
+    if not types:
+        for executor in _typed_executors(node):
+            type_ = executor.get("type") if isinstance(executor.get("type"), str) else ""
+            if type_:
+                types.append(type_)
     if any(type_ in CHECKLIST_IO_TYPES for type_ in types):
         return flow.get("same_position") is True
     return True
@@ -1069,6 +1127,7 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
     """按 related_action_id 的连通分量计一台设备的点。
 
     连在一起的节点是同一台物理设备，不是两两配对。
+    关联步的类型跟着链尾那一台（#30 → #10 → #5 用 #5）。自己存的旧类型不另算一台，也不另加输出。
     勾选类（伺服、电动推杆）和 v1.15 的公式类型把组内各步取并集，每个点只计一次。
     输送机、阀、指示灯、急停仍是每台 1 个 DO。气缸单电控 1 个 DO，双电控 2 个，并计入 cylinder_valve_do。
 
@@ -1152,8 +1211,9 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
             continue
         by_type: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
         for member, executor in typed:
-            type_ = executor.get("type") if isinstance(executor.get("type"), str) else ""
-            by_type.setdefault(type_, []).append((member, executor))
+            counted = _counted_executor(member, executor, by_id)
+            type_ = counted.get("type") if isinstance(counted.get("type"), str) else ""
+            by_type.setdefault(type_, []).append((member, counted))
         for type_, pairs in by_type.items():
             total["devices"] += 1
             owners = [member for member, _executor in pairs]
@@ -1212,7 +1272,11 @@ def cylinder_end_labels(executor: Any) -> dict[str, str]:
 def _group_cylinder_labels(by_id: dict[int, dict[str, Any]], member_ids: list[int]) -> dict[str, str]:
     labels = dict(CYLINDER_END_DEFAULT)
     for node_id in member_ids:
-        for executor in _typed_executors(by_id[node_id]):
+        node = by_id[node_id]
+        root = _link_root(node, by_id)
+        if root is not None and _first_exec_type(root) != "cylinder":
+            continue
+        for executor in _typed_executors(node):
             if executor.get("type") != "cylinder":
                 continue
             if _spec_text(executor, "end_a_name"):
@@ -1223,8 +1287,12 @@ def _group_cylinder_labels(by_id: dict[int, dict[str, Any]], member_ids: list[in
 
 
 def _component_cylinder(nodes: list[Any], node_id: int) -> Optional[dict[str, Any]]:
+    by_id = _index_nodes(nodes)
     chosen: Optional[dict[str, Any]] = None
     for node in _nodes_in_component(nodes, node_id):
+        root = _link_root(node, by_id)
+        if root is not None and _first_exec_type(root) != "cylinder":
+            continue
         for executor in _typed_executors(node):
             if executor.get("type") != "cylinder":
                 continue
@@ -1437,9 +1505,13 @@ def _find_end_alias(nodes: list[Any], node_id: int, end: str, labels: dict[str, 
     return ""
 
 
-def _is_cylinder_linked(node: Any, ref: Any) -> bool:
+def _is_cylinder_linked(node: Any, ref: Any, by_id: Optional[dict[int, dict[str, Any]]] = None) -> bool:
     if not isinstance(node, dict) or node.get("type") != "step":
         return False
+    if isinstance(by_id, dict):
+        root = _link_root(node, by_id)
+        if root is not None:
+            return _first_exec_type(root) == "cylinder"
     for owner in (node, ref):
         if not isinstance(owner, dict):
             continue
@@ -1454,13 +1526,10 @@ def _is_heater_wait(node: Any, by_id: dict[int, dict[str, Any]]) -> bool:
         return False
     if node.get("type") != "decision" and node.get("function") != "status_feedback":
         return False
-    flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
-    related = _as_int(flow.get("related_action_id"))
-    if related is None or related not in by_id:
+    root = _link_root(node, by_id)
+    if root is None:
         return False
-    if related == _as_int(node.get("node_id")):
-        return False
-    return any(executor.get("type") == "heater" for executor in _typed_executors(by_id[related]))
+    return _first_exec_type(root) == "heater"
 
 
 def heater_display_name(node: Any) -> str:
@@ -1486,17 +1555,12 @@ def linked_wait_text(nodes: Any, node: Any, devices: Any = None) -> str:
     related = _as_int(flow.get("related_action_id"))
     if related is None:
         return ""
-    ref = None
-    for item in nodes:
-        if isinstance(item, dict) and _as_int(item.get("node_id")) == related:
-            ref = item
-            break
-    if isinstance(ref, dict) and (
-        node.get("type") == "decision" or node.get("function") == "status_feedback"
-    ):
-        if any(executor.get("type") == "heater" for executor in _typed_executors(ref)):
-            return "等待：" + heater_display_name(ref) + "温度到达"
-    if not _is_cylinder_linked(node, ref):
+    by_id = _index_nodes(nodes)
+    ref = by_id.get(related)
+    if _is_heater_wait(node, by_id):
+        root = _link_root(node, by_id)
+        return "等待：" + heater_display_name(root if isinstance(root, dict) else ref) + "温度到达"
+    if not _is_cylinder_linked(node, ref, by_id):
         return ""
     node_id = _as_int(node.get("node_id"))
     if node_id is None:
