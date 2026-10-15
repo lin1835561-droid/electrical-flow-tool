@@ -234,7 +234,7 @@ class CylinderEndMigrationTest(unittest.TestCase):
 
 
 class Flow3BaselineTest(unittest.TestCase):
-    def test_flow3_do_6_and_di_drops_only_the_unmatched_linked_detection(self):
+    def test_flow3_stays_di_12_do_6(self):
         raw = json.loads((ROOT / "tests" / "fixtures" / "flow3_v110.json").read_text(encoding="utf-8"))
         modes = []
         for node in raw["nodes"]:
@@ -247,7 +247,7 @@ class Flow3BaselineTest(unittest.TestCase):
         self.assertTrue(modes)
         self.assertNotIn("双电控", modes)
         counted = count_linked_executor_io([_normalize_node(node) for node in raw["nodes"]])
-        self.assertEqual(counted["di"], 11)
+        self.assertEqual(counted["di"], 12)
         self.assertEqual(counted["do"], 6)
         self.assertEqual(SCHEMA_VERSION, "1.17")
 

@@ -928,7 +928,7 @@ def _detection_di(node: dict[str, Any]) -> int:
 
 
 def _cylinder_link_hides_detections(node: Any, by_id: dict[int, dict[str, Any]]) -> bool:
-    """关联到气缸的步骤不编辑检测。藏起来的、对不上某一端的条目不计 DI。"""
+    """关联到气缸的步骤不编辑检测。已经存着的检测按这一台的端来计，不删。"""
     if not isinstance(node, dict) or node.get("type") != "step":
         return False
     flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
@@ -939,24 +939,55 @@ def _cylinder_link_hides_detections(node: Any, by_id: dict[int, dict[str, Any]])
     return _is_cylinder_linked(node, ref)
 
 
+def _linked_cylinder_implied_end(
+    node: Any,
+    by_id: dict[int, dict[str, Any]],
+    labels: dict[str, str],
+) -> Optional[str]:
+    """关联气缸步上、别名对不上端的检测，按动作方向算哪一端。
+
+    同方向 = 被关联那一步的端；反方向 = 对面那一端。
+    被关联的那一步只有一条对得上的检测时用它，两条都有或一条都没有时 A 端是伸出。
+    没填方向的旧数据不归到某一端。
+    """
+    if not _cylinder_link_hides_detections(node, by_id):
+        return None
+    flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
+    direction = flow.get("action_direction")
+    if direction not in ("same", "reverse"):
+        return None
+    related = _as_int(flow.get("related_action_id"))
+    ref = by_id.get(related) if related is not None else None
+    anchor = _anchor_end(ref, labels)
+    return _other_end(anchor) if direction == "reverse" else anchor
+
+
 def _grouped_detection_di(by_id: dict[int, dict[str, Any]], groups: dict[int, list[int]]) -> int:
-    """和以前一样按条计 DI。同一台气缸的同一端只计一次。
+    """按条计 DI。同一台气缸的同一端只计一次。
 
     关联步上已经存着的检测不删。
-    同方向沿用、停止、以及等加热温度到达的步骤，整步检测都不另计。
-    气缸的关联步（检测区是藏起来的）：只有对得上这台气缸某一端的才算这台设备的检测，
-    同一端只计一次。对不上的（例如「缩回到位检测」）是这一步自己留下的，不计。
+    停止，以及等加热温度到达的步骤，整步检测都不另计。
+    不是气缸的同方向步骤仍整步沿用，不另计。
+    气缸关联步：带 cylinder_end、或别名以「端名称到位」结尾的，算那一端。
+    对不上的，按这一步的方向归到一端（同方向用被关联步的端，反方向用对面）。
+    这一台已经有这一端就跳过，否则这一端计一次。没填方向的仍按每条计。
     检测区还开着的关联步（反方向的非气缸、伺服换了位置）仍按每条计。
     """
     count = 0
     for member_ids in groups.values():
         labels = _group_cylinder_labels(by_id, member_ids)
         seen_ends: set[str] = set()
+        implied: list[str] = []
         for node_id in member_ids:
             node = by_id[node_id]
-            if inherits_linked_detection(node) or _is_heater_wait(node, by_id):
+            if _is_heater_wait(node, by_id):
                 continue
+            flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
             hides = _cylinder_link_hides_detections(node, by_id)
+            if inherits_linked_detection(node) and (
+                flow.get("action_direction") == "stop" or not hides
+            ):
+                continue
             raw = node.get("detections")
             if not isinstance(raw, list):
                 continue
@@ -964,13 +995,21 @@ def _grouped_detection_di(by_id: dict[int, dict[str, Any]], groups: dict[int, li
                 if not _detection_counts(item):
                     continue
                 end = which_cylinder_end(item, labels)
-                if hides and not end:
-                    continue
                 if end:
-                    if end in seen_ends:
-                        continue
-                    seen_ends.add(end)
+                    if end not in seen_ends:
+                        seen_ends.add(end)
+                        count += 1
+                    continue
+                implied_end = _linked_cylinder_implied_end(node, by_id, labels) if hides else None
+                if implied_end:
+                    implied.append(implied_end)
+                    continue
                 count += 1
+        for end in implied:
+            if end in seen_ends:
+                continue
+            seen_ends.add(end)
+            count += 1
     return count
 
 
@@ -1033,11 +1072,11 @@ def count_linked_executor_io(nodes: Any) -> dict[str, int]:
     勾选类（伺服、电动推杆）和 v1.15 的公式类型把组内各步取并集，每个点只计一次。
     输送机、阀、指示灯、急停仍是每台 1 个 DO。气缸单电控 1 个 DO，双电控 2 个，并计入 cylinder_valve_do。
 
-    检测元件：反方向各计各的，但气缸关联步除外——检测区藏起来之后，
-    只有对得上某一端的才算这台设备的检测，对不上的存着不计。
-    同方向且沿用对方检测时，本步的 detections[] 不另计 DI
-    （数据还在节点上）。停止（stop）这一步的检测也不另计。没填动作方向的旧数据仍按每条反馈各计，
-    气缸关联步上对不上端的那条同样不计。
+    检测元件：反方向各计各的。气缸关联步按端归并：对得上的算那一端，
+    对不上的按方向归到一端（同方向 = 被关联步的端，反方向 = 对面）。
+    同一台同一端只计一次；这一端还没有检测时，关联步上留着的那条要计。
+    不是气缸时，同方向且沿用对方检测的本步 detections[] 不另计 DI
+    （数据还在节点上）。停止（stop）这一步的检测也不另计。没填动作方向的旧数据仍按每条反馈各计。
     气缸自动生成的伸出/缩回检测（cylinder_end）在同一台里只计一次，不和勾选再加一遍。
     停止步上的勾选仍并进这一台，不会因为多了一步就再加一套点。
 

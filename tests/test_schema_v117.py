@@ -1,4 +1,4 @@
-"""v1.17：器件名称；气缸关联步上对不上端的已存检测不计 DI。"""
+"""v1.17：器件名称；关联气缸步按端计 DI，同一端只计一次。"""
 
 import json
 import subprocess
@@ -125,8 +125,12 @@ class DeviceNameTest(unittest.TestCase):
         self.assertEqual(library[0]["detections"][0]["signal_alias"], "取袋气缸上升到位")
 
 
+def _switch(alias):
+    return {"type": "磁性开关", "signal_alias": alias, "signal_type": "DI常开"}
+
+
 class LinkedStoredDetectionTest(unittest.TestCase):
-    def test_flow3_node_32_keeps_the_alias_and_does_not_add_di(self):
+    def test_flow3_keeps_the_retract_sensor_that_exists_only_on_the_linked_step(self):
         raw = json.loads((ROOT / "tests" / "fixtures" / "flow3_v110.json").read_text(encoding="utf-8"))
         nodes = [_normalize_node(node) for node in raw["nodes"]]
         by_id = {node["node_id"]: node for node in nodes}
@@ -135,37 +139,53 @@ class LinkedStoredDetectionTest(unittest.TestCase):
         self.assertEqual(step["flow"]["action_direction"], "reverse")
         self.assertEqual(step["detections"][0]["signal_alias"], "移袋气缸缩回到位检测")
         self.assertIsNone(which_cylinder_end(step["detections"][0]))
+        self.assertEqual(len(by_id[16]["detections"]), 1)
+        self.assertEqual(by_id[16]["detections"][0]["signal_alias"], "移袋气缸伸出到位")
         before = json.loads(json.dumps(step["detections"]))
         counted = count_linked_executor_io(nodes)
         self.assertEqual(step["detections"], before)
-        self.assertEqual(counted["di"], 11)
+        self.assertEqual(counted["di"], 12)
         self.assertEqual(counted["do"], 6)
-        self.assertEqual(by_id[16]["detections"][0]["signal_alias"], "移袋气缸伸出到位")
         self.assertEqual(by_id[10]["detections"][0]["signal_alias"], "取袋气缸上升到位")
 
         pair = [
-            _step(16, "cylinder", name="移袋气缸伸出到位", detections=[{
-                "type": "磁性开关",
-                "signal_alias": "移袋气缸伸出到位",
-                "signal_type": "DI常开",
-            }]),
-            _step(32, "cylinder", name="移袋气缸缩回到位", related=16, direction="reverse", detections=[{
-                "type": "磁性开关",
-                "signal_alias": "移袋气缸缩回到位检测",
-                "signal_type": "DI常开",
-            }]),
+            _step(16, "cylinder", name="移袋气缸伸出到位", detections=[_switch("移袋气缸伸出到位")]),
+            _step(32, "cylinder", name="移袋气缸缩回到位", related=16, direction="reverse", detections=[
+                _switch("移袋气缸缩回到位检测"),
+                _switch("另一条缩回到位检测"),
+            ]),
         ]
         stored = json.loads(json.dumps(pair[1]["detections"]))
-        self.assertEqual(count_linked_executor_io(pair)["di"], 1)
+        self.assertEqual(count_linked_executor_io(pair)["di"], 2)
         self.assertEqual(pair[1]["detections"], stored)
 
-        pair[1]["detections"].append({
-            "type": "磁性开关",
-            "signal_alias": "移袋气缸缩回到位",
-            "signal_type": "DI常开",
-        })
-        self.assertEqual(count_linked_executor_io(pair)["di"], 2)
-        self.assertEqual(len(pair[1]["detections"]), 2)
+        same = [
+            _step(16, "cylinder", name="移袋气缸伸出到位", detections=[_switch("移袋气缸伸出到位")]),
+            _step(32, "cylinder", name="再伸出", related=16, direction="same", detections=[
+                _switch("移袋气缸缩回到位检测"),
+            ]),
+        ]
+        self.assertEqual(count_linked_executor_io(same)["di"], 1)
+        self.assertEqual(len(same[1]["detections"]), 1)
+
+    def test_live_duplicate_retract_on_the_linked_step_counts_once(self):
+        nodes = [
+            _step(16, "cylinder", name="移袋气缸伸出到位", detections=[
+                _switch("移袋气缸伸出到位"),
+                _switch("移袋气缸缩回到位"),
+            ]),
+            _step(32, "cylinder", name="移袋气缸缩回到位", related=16, direction="reverse", detections=[
+                _switch("移袋气缸缩回到位检测"),
+            ]),
+        ]
+        self.assertIsNone(which_cylinder_end(nodes[1]["detections"][0]))
+        stored = json.loads(json.dumps(nodes[1]["detections"]))
+        self.assertEqual(count_linked_executor_io(nodes)["di"], 2)
+        self.assertEqual(nodes[1]["detections"], stored)
+
+        nodes[1]["flow"]["action_direction"] = "same"
+        self.assertEqual(count_linked_executor_io(nodes)["di"], 2)
+        self.assertEqual(len(nodes[1]["detections"]), 1)
 
     def test_reverse_non_cylinder_detection_still_counts(self):
         nodes = [

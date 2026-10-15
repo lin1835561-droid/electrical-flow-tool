@@ -330,9 +330,9 @@ class LinkedExecutorIoTest(unittest.TestCase):
         self.assertEqual(got["devices"], 2)
         self.assertEqual(got["do"], 2)
         self.assertEqual(got["cylinder_valve_do"], 2)
-        # #5 的「下降到位」对得上 A 端。#18 关联到气缸，别名「再次到位」对不上端，不计。数据留着。
+        # #18 没填方向。别名「再次到位」对不上端，按旧口径每条计。数据留着。
         self.assertEqual(nodes[2]["detections"][0]["signal_alias"], "再次到位")
-        self.assertEqual(got["di"], 1)
+        self.assertEqual(got["di"], 2)
 
     def test_linked_legacy_pulse_servos_are_one_high_speed_do(self):
         nodes = [
@@ -855,7 +855,7 @@ class SchemaVersionUpgradeTest(unittest.TestCase):
         self.assertEqual(by_id[23]["flow"]["on_fail_action"], "ignore")
         self.assertEqual(by_id[23]["flow"]["on_success_next_step"], 28)
         linked = count_linked_executor_io(nodes)
-        self.assertEqual(linked["di"], 11)
+        self.assertEqual(linked["di"], 12)
         self.assertEqual(linked["do"], 6)
         servo = by_id[24]["executors"][0]
         self.assertEqual(servo["type"], "servo")
