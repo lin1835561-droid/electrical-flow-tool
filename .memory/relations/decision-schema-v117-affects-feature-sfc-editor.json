@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:7c9c3988b6699b0200152d267eb1853ca5b78404782432c8d450ea503f3524a6",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "from": "decision.schema-v117",
+  "id": "rel.decision-schema-v117-affects-feature-sfc-editor",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.sfc-editor",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

@@ -1,0 +1,21 @@
+{
+  "anchors": [
+    "core/type_library.py",
+    "core/type_api.py"
+  ],
+  "body_path": "memory/features/type-library.md",
+  "content_hash": "sha256:1cfde650945b4beadece8808cf063277b8fb1aad65e4078e6ae8b053ed7afced",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "feature.type-library",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "stage": "shipped",
+  "status": "active",
+  "tags": [],
+  "title": "自定义类型库",
+  "type": "feature",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

@@ -1,0 +1,11 @@
+{
+  "memory": {
+    "autoIndex": true,
+    "defaultTokenBudget": 2000
+  },
+  "project": {
+    "id": "project.workspace",
+    "name": "电气流程工具"
+  },
+  "version": 5
+}

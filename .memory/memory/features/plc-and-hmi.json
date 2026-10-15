@@ -1,0 +1,21 @@
+{
+  "anchors": [
+    "Charter.md",
+    "docs/PHASE4-INTEGRATION.md"
+  ],
+  "body_path": "memory/features/plc-and-hmi.md",
+  "content_hash": "sha256:169e27328269e9a58e2600dc96673e7075e1e9cafd0ae8f69acc72a565015620",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "feature.plc-and-hmi",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "stage": "idea",
+  "status": "active",
+  "tags": [],
+  "title": "PLC 程序与 HMI",
+  "type": "feature",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

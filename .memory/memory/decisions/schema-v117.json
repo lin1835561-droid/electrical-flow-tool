@@ -1,0 +1,20 @@
+{
+  "anchors": [
+    "core/schema.py",
+    "docs/SCHEMA.md"
+  ],
+  "body_path": "memory/decisions/schema-v117.md",
+  "content_hash": "sha256:1eb3bea349cfb35de94dbce7df74e3707a4c76f9307cda5aaebf63f8f39de7f0",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "decision.schema-v117",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "契约是 Schema v1.17",
+  "type": "decision",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

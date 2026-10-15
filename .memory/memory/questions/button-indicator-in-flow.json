@@ -1,0 +1,20 @@
+{
+  "anchors": [
+    "docs/SCHEMA.md",
+    "core/schema.py"
+  ],
+  "body_path": "memory/questions/button-indicator-in-flow.md",
+  "content_hash": "sha256:0956a8c19a8bc99d6635ad9ed6ddc48f0bc6ccc1fc58f31b548f94da965f4a24",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "question.button-indicator-in-flow",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "status": "open",
+  "tags": [],
+  "title": "按钮和指示灯何时进清单",
+  "type": "question",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

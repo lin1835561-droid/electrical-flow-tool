@@ -1,0 +1,11 @@
+{
+  "confidence": "medium",
+  "content_hash": "sha256:ed49784647d59ce430b62644928bce263954c14c070eea362d511b0f0c807b84",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "from": "question.button-indicator-in-flow",
+  "id": "rel.question-button-indicator-in-flow-affects-feature-parts-request-list",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.parts-request-list",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

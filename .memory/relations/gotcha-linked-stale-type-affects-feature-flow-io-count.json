@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:b02a0744b3532d502cfe223f91eff08595d00a5f8060b15d9ac5cd95fcc9cfbb",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "from": "gotcha.linked-stale-type",
+  "id": "rel.gotcha-linked-stale-type-affects-feature-flow-io-count",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.flow-io-count",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

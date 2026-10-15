@@ -1,0 +1,19 @@
+{
+  "anchors": [
+    "static/js/editor.js"
+  ],
+  "body_path": "memory/gotchas/ensure-flow-keys.md",
+  "content_hash": "sha256:acc75801eee54dcce619b8b7cb3c2b7e86120e3f7ed6f7c698451965f1665165",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "evidence": [],
+  "id": "gotcha.ensure-flow-keys",
+  "source": {
+    "kind": "agent",
+    "task": "initial product graph"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "ensureFlow 必须带上全部字段",
+  "type": "gotcha",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}

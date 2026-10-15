@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:01f6dc389b221aacec8082aad474aedfcd29a925dc2e3f651368e99b742adee4",
+  "created_at": "2026-10-15T08:10:22+00:00",
+  "from": "gotcha.ensure-flow-keys",
+  "id": "rel.gotcha-ensure-flow-keys-affects-feature-sfc-editor",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.sfc-editor",
+  "updated_at": "2026-10-15T08:10:22+00:00"
+}
