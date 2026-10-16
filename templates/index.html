@@ -15,7 +15,9 @@
         <button class="header-btn" id="btn-bom" onclick="openBom()">BOM 物料清单</button>
         <!-- 流程体检（phase3-update2-022）：只查图纸自身的逻辑一致性，不依赖器件库 -->
         <button class="header-btn" id="btn-health" onclick="openHealthPanel()">流程体检</button>
+        <button class="header-btn" id="btn-new" onclick="newBlankProject()">新建</button>
         <button class="header-btn" id="btn-open" onclick="openProjectFile()">打开…</button>
+        <button class="header-btn" id="btn-save" onclick="saveOpenedProject()">保存</button>
         <button class="header-btn" id="btn-export" onclick="exportProjectJSON()">另存为…</button>
         <!-- 打开工程文件（隐藏的文件选择器，由「打开…」按钮触发） -->
         <input type="file" id="file-open" accept=".json,application/json" hidden />

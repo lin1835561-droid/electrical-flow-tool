@@ -4,10 +4,12 @@
     "core/data_store.py",
     "core/node_api.py",
     "core/device_api.py",
-    "core/transfer_api.py"
+    "core/transfer_api.py",
+    "static/js/editor.js",
+    "templates/index.html"
   ],
   "body_path": "memory/features/local-project.md",
-  "content_hash": "sha256:5f0ebffb28026291681377c7d2e2ef0a6e96aa237e171be7311e10a2d66bf9db",
+  "content_hash": "sha256:81d0e3a974d96d4ff68f117395683ea44965ae4eb3762c4833655144f0b9ece7",
   "created_at": "2026-10-15T08:10:22+00:00",
   "evidence": [],
   "id": "feature.local-project",
@@ -20,5 +22,5 @@
   "tags": [],
   "title": "本地工程存储",
   "type": "feature",
-  "updated_at": "2026-10-15T08:10:22+00:00"
+  "updated_at": "2026-10-16T03:36:03+00:00"
 }

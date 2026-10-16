@@ -2099,6 +2099,15 @@ function exportBomCsv() {
   setStatus("已导出 BOM：" + a.download + "（" + bomRows.length + " 条）");
 }
 
+// 「打开…」拿到的可写句柄。文件选择器兜底路径拿不到句柄，此时为 null，
+// 「保存」会退回「另存为…」。新建成功后清空，避免把空白工程写回旧文件。
+let openedFileHandle = null;
+
+const PROJECT_FILE_TYPES = [{
+  description: "流程图工程文件",
+  accept: { "application/json": [".json"] }
+}];
+
 // T011：导出完整流程 JSON
 // 从服务器拉最新状态（一次拿全，避免分别取时数据不同步），组装后触发浏览器下载。
 // phase3-update2-009：另存为 —— 优先弹系统「另存为」对话框（用户可自选文件夹），
@@ -2115,7 +2124,7 @@ async function exportProjectJSON() {
     try {
       handle = await window.showSaveFilePicker({
         suggestedName: suggested,
-        types: [{ description: "流程图工程文件", accept: { "application/json": [".json"] } }]
+        types: PROJECT_FILE_TYPES
       });
     } catch (err) {
       if (err && err.name === "AbortError") {
@@ -2128,29 +2137,18 @@ async function exportProjectJSON() {
 
   let output;
   try {
-    const res = await fetch("/api/project", { cache: "no-store" });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const project = await res.json();
-
-    output = {
-      schema_version: SCHEMA_VERSION,
-      project: project.project || {},
-      devices: Array.isArray(project.devices) ? project.devices : [],
-      nodes: Array.isArray(project.nodes) ? project.nodes : []
-    };
+    await flushPendingProjectFields();
+    output = await assembleExportPayload();
   } catch (err) {
     setStatus("另存为失败：无法读取项目数据（" + err.message + "）");
     return;
   }
 
-  const text = JSON.stringify(output, null, 2);
   const filename = exportFilename(output.project);
 
   if (handle) {
     try {
-      const writable = await handle.createWritable();
-      await writable.write(new Blob([text], { type: "application/json" }));
-      await writable.close();
+      await writeExportToHandle(handle, output);
       setStatus("已另存为：" + handle.name + "（节点 " + output.nodes.length + " / 器件 " + output.devices.length + "）");
       return;
     } catch (err) {
@@ -2158,6 +2156,71 @@ async function exportProjectJSON() {
     }
   }
 
+  downloadExport(output, filename);
+  setStatus("已导出：" + filename + "（节点 " + output.nodes.length + " / 器件 " + output.devices.length + "）");
+}
+
+// 「保存」：有「打开…」留下的可写句柄就写回原文件，否则走「另存为…」。
+// 无句柄时必须立刻调用 exportProjectJSON，才能保住用户点击、弹出另存为对话框。
+async function saveOpenedProject() {
+  const handle = openedFileHandle;
+  if (!handle || typeof handle.createWritable !== "function") {
+    return exportProjectJSON();
+  }
+  try {
+    if (!(await ensureHandleWritable(handle))) {
+      setStatus("无法写回原文件，已改为另存为");
+      return exportProjectJSON();
+    }
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      setStatus("已取消保存");
+      return;
+    }
+    setStatus("无法写回原文件，已改为另存为");
+    return exportProjectJSON();
+  }
+
+  let output;
+  try {
+    await flushPendingProjectFields();
+    output = await assembleExportPayload();
+  } catch (err) {
+    setStatus("保存失败：无法读取项目数据（" + err.message + "）");
+    return;
+  }
+
+  try {
+    await writeExportToHandle(handle, output);
+    const name = handle.name || "当前文件";
+    setStatus("已保存：" + name + "（节点 " + output.nodes.length + " / 器件 " + output.devices.length + "）");
+  } catch (err) {
+    setStatus("写回原文件失败：" + err.message + "，已改为另存为");
+    return exportProjectJSON();
+  }
+}
+
+async function assembleExportPayload() {
+  const res = await fetch("/api/project", { cache: "no-store" });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const project = await res.json();
+  return {
+    schema_version: SCHEMA_VERSION,
+    project: project.project || {},
+    devices: Array.isArray(project.devices) ? project.devices : [],
+    nodes: Array.isArray(project.nodes) ? project.nodes : []
+  };
+}
+
+async function writeExportToHandle(handle, output) {
+  const text = JSON.stringify(output, null, 2);
+  const writable = await handle.createWritable();
+  await writable.write(new Blob([text], { type: "application/json" }));
+  await writable.close();
+}
+
+function downloadExport(output, filename) {
+  const text = JSON.stringify(output, null, 2);
   const blob = new Blob([text], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -2167,7 +2230,45 @@ async function exportProjectJSON() {
   a.click();
   document.body.removeChild(a);
   setTimeout(function () { URL.revokeObjectURL(url); }, 0);
-  setStatus("已导出：" + filename + "（节点 " + output.nodes.length + " / 器件 " + output.devices.length + "）");
+}
+
+async function ensureHandleWritable(handle) {
+  try {
+    if (typeof handle.queryPermission !== "function") return true;
+    let perm = await handle.queryPermission({ mode: "readwrite" });
+    if (perm !== "granted" && typeof handle.requestPermission === "function") {
+      perm = await handle.requestPermission({ mode: "readwrite" });
+    }
+    return perm === "granted";
+  } catch (err) {
+    if (err && err.name === "AbortError") throw err;
+    return false;
+  }
+}
+
+function blankProjectPayload() {
+  return {
+    schema_version: SCHEMA_VERSION,
+    project: {},
+    devices: [],
+    nodes: [],
+    manual_additions: []
+  };
+}
+
+// 项目名称三个框有 800ms 防抖。覆盖工程前先停掉，避免旧名字写回新工程。
+function cancelPendingProjectSave() {
+  if (projectSaveTimer) {
+    clearTimeout(projectSaveTimer);
+    projectSaveTimer = null;
+  }
+}
+
+async function flushPendingProjectFields() {
+  if (!projectSaveTimer) return;
+  clearTimeout(projectSaveTimer);
+  projectSaveTimer = null;
+  await saveProject({ silent: true });
 }
 
 // 前端当前的项目名 / 设备名（用于生成「另存为」的默认文件名）
@@ -2178,8 +2279,36 @@ function currentProjectMeta() {
   };
 }
 
-// 「打开…」：触发隐藏的文件选择器
-function openProjectFile() {
+// 「打开…」：优先用文件系统句柄（之后「保存」能写回同一文件），不支持时用隐藏的文件选择器。
+// showOpenFilePicker 必须在用户点击的同一轮里调用。
+async function openProjectFile() {
+  if (typeof window.showOpenFilePicker === "function") {
+    let handle = null;
+    try {
+      const handles = await window.showOpenFilePicker({
+        multiple: false,
+        types: PROJECT_FILE_TYPES
+      });
+      handle = handles && handles[0];
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        setStatus("已取消打开");
+        return;
+      }
+      handle = null;
+    }
+    if (handle) {
+      try {
+        const file = await handle.getFile();
+        const imported = await importChosenFile(file);
+        if (imported) openedFileHandle = handle;
+      } catch (err) {
+        setStatus("打开失败：" + err.message);
+      }
+      return;
+    }
+  }
+
   const inp = document.getElementById("file-open");
   if (!inp) return;
   inp.value = ""; // 清空，允许连续打开同一个文件
@@ -2191,17 +2320,21 @@ async function onOpenFileChosen(evt) {
   const input = evt.target;
   const file = input.files && input.files[0];
   if (!file) return;
+  const imported = await importChosenFile(file);
+  if (imported) openedFileHandle = null;
+}
 
+async function importChosenFile(file) {
   let data;
   try {
     data = JSON.parse(await file.text());
   } catch (err) {
     setStatus("打开失败：" + file.name + " 不是合法的 JSON 文件");
-    return;
+    return false;
   }
   if (!data || typeof data !== "object" || !Array.isArray(data.nodes)) {
     setStatus("打开失败：" + file.name + " 结构不对（缺少 nodes 数组）");
-    return;
+    return false;
   }
 
   const nodeCount = data.nodes.length;
@@ -2214,27 +2347,65 @@ async function onOpenFileChosen(evt) {
   );
   if (!ok) {
     setStatus("已取消打开");
+    return false;
+  }
+
+  try {
+    const result = await postProjectImport(data);
+    await reloadImportedEditor();
+    setStatus("已打开：" + file.name + "（节点 " + nodeCount + " / 器件 " + devCount + "）"
+      + (result.backup ? "，原工程已备份为 " + result.backup : ""));
+    return true;
+  } catch (err) {
+    debouncedSaveProject();
+    setStatus("打开失败：" + err.message);
+    return false;
+  }
+}
+
+// 「新建」：确认后用空工程覆盖当前工程。/api/import 会先快照再清空。
+async function newBlankProject() {
+  const ok = window.confirm(
+    "新建会清空当前工程，回到空白画布。\n\n" +
+    "当前工程：节点 " + nodes.length + " 个\n\n" +
+    "当前工程会先自动备份一份（data/backups/），确定继续吗？"
+  );
+  if (!ok) {
+    setStatus("已取消新建");
     return;
   }
 
   try {
-    const res = await fetch("/api/import", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data)
-    });
-    const result = await res.json();
-    if (!res.ok) throw new Error(result.error || ("HTTP " + res.status));
-
-    await loadProjectInfo();
-    await loadNodes();
-    if (typeof loadDevices === "function") await loadDevices();
-    render();
-    setStatus("已打开：" + file.name + "（节点 " + nodeCount + " / 器件 " + devCount + "）"
+    const result = await postProjectImport(blankProjectPayload());
+    openedFileHandle = null;
+    await reloadImportedEditor();
+    setStatus("已新建空白工程"
       + (result.backup ? "，原工程已备份为 " + result.backup : ""));
   } catch (err) {
-    setStatus("打开失败：" + err.message);
+    debouncedSaveProject();
+    setStatus("新建失败：" + err.message);
   }
+}
+
+async function postProjectImport(data) {
+  cancelPendingProjectSave();
+  const res = await fetch("/api/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data)
+  });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error || ("HTTP " + res.status));
+  return result;
+}
+
+async function reloadImportedEditor() {
+  selectedNodeId = null;
+  selectedConnection = null;
+  await loadProjectInfo();
+  await loadNodes();
+  if (typeof loadDevices === "function") await loadDevices();
+  render();
 }
 
 // 绑定「打开…」的文件选择器
