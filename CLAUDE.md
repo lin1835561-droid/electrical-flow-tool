@@ -15,7 +15,7 @@ If memory conflicts with current code or the user, trust the code and the user �
 ## Product map (generated — do not edit; refresh with memory save or memory sync)
 电气流程工具 — 包装机电气设计的离线流程图工具，一份流程喂给 IO 表、请购清单、电源清单、图纸和 PLC 程序.
 
-**Shipped:** flow-io-count — 按类型和关联计 DI/DO，关联步跟着链尾，不把旧类型另算一台. — static/js/executor-io.js · local-project — 项目、器件和节点分文件存在本地 JSON，可以整份导入导出. — app.py · sfc-editor — 拖拽步骤和连线，填写执行器与检测，得到结构化流程 JSON. — static/js/editor.js · type-library — 自定义执行器和检测类型放在工程外，全项目共用一份. — core/type_library.py
+**Shipped:** local-project — 项目、器件和节点分文件存在本地 JSON，可以整份导入导出。 Flask 入口是 app.py。project、devices、nodes 分开落盘，/api… — app.py · flow-io-count — 按类型和关联计 DI/DO，关联步跟着链尾，不把旧类型另算一台. — static/js/executor-io.js · sfc-editor — 拖拽步骤和连线，填写执行器与检测，得到结构化流程 JSON. — static/js/editor.js · type-library — 自定义执行器和检测类型放在工程外，全项目共用一份. — core/type_library.py
 **Idea:** drawings-and-power — 主回路按固定习惯画，电源清单和原理图还没有生成代码. — docs/PHASE4-INTEGRATION.md · parts-request-list — 请购清单从流程派生，气缸、阀、伺服驱动和线槽电缆不进清单. — docs/PHASE4-INTEGRATION.md · plc-and-hmi — PLC 先问品牌再按点数选型，HMI 跟 PLC 品牌. — Charter.md
 
 **Recent decisions:** flask-vanilla-js — 栈是 Flask 加原生 JS · git-prs-into-master — PR 合进 master · offline-local — 纯离线本地数据 · parts-from-archive — 型号只来自企业档案 · schema-v117 — 契约是 Schema v1.17
