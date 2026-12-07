@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from core.node_api import _clean_executor, _normalize_node  # noqa: E402
 from core.schema import (  # noqa: E402
+    ACTION_DIRECTIONS,
     SCHEMA_VERSION,
     count_executor_io,
     count_linked_executor_io,
@@ -659,6 +660,32 @@ rule = ruleOf(stopRod);
 must(rule.direction === true && rule.samePosition === false && rule.motion === false && rule.det === false, "pushrod stop hides position and detection");
 must(context.offersStopDirection(stopRod) === true, "pushrod can choose stop");
 must(context.offersStopDirection(cylinder) === false, "cylinder has no stop");
+
+const homeServo = {
+  type: "step", function: "actuator_output",
+  executors: [{ type: "servo", motion: { mode: "velocity", speed: 20, speed_source: "register", speed_register: "D200" } }],
+  detections: [{ signal_alias: "回原完成", type: "光电", signal_type: "DI常开" }],
+  flow: { related_action_id: 1, action_direction: "home", same_position: true }
+};
+rule = ruleOf(homeServo);
+must(rule.direction === true && rule.samePosition === false && rule.motion === false && rule.exec === false && rule.det === false, "servo home hides position, motion, executor and detection");
+must(homeServo.flow.same_position === true && homeServo.executors[0].motion.speed_register === "D200", "hiding home does not clear stored answers");
+context.ensureFlow(homeServo);
+must(homeServo.flow.action_direction === "home" && homeServo.flow.same_position === true, "ensureFlow keeps home");
+must(context.offersStopDirection(homeServo) === true, "servo can choose home");
+const homeRod = {
+  type: "step", function: "actuator_output",
+  executors: [{ type: "electric_actuator" }],
+  detections: [],
+  flow: { related_action_id: 1, action_direction: "home" }
+};
+must(ruleOf(homeRod).motion === false && ruleOf(homeRod).det === false, "pushrod home hides motion and detection");
+must(context.offersStopDirection(homeRod) === true && context.offersStopDirection(cylinder) === false, "only servo and pushrod offer home");
+const regMotion = context.normalizeMotion({ mode: "velocity", speed_source: "register", speed_register: " D200 " });
+must(regMotion.speed_source === "register" && regMotion.speed_register === "D200" && regMotion.speed === null, "register speed is kept and a blank number stays blank");
+must(context.normalizeMotion({ speed_source: "fixed", speed_register: "  " }) === null, "fixed speed with no number is not stored");
+const oldMotion = context.normalizeMotion({ mode: "position", target: 3 });
+must(oldMotion.speed_source === "" && oldMotion.speed_register === "" && oldMotion.target === 3, "old motion stays a fixed value");
 const cardSrc = context.buildMotionCard.toString();
 must(cardSrc.indexOf("停止信号") < 0 && cardSrc.indexOf("到位确认") < 0, "velocity and position cards do not ask for those switches");
 must(cardSrc.indexOf("速度") >= 0 && cardSrc.indexOf("目标位置") >= 0, "speed and target stay");
@@ -1044,6 +1071,160 @@ class ServoMotionTest(unittest.TestCase):
         cylinder = _step(2, "cylinder", related=5, name="上升", direction="stop", detections=[_det("上升到位")])
         # 气缸没有「停止」这一项。就算文件里写了 stop，检测也不另计，避免把停当成多占一个输入。
         self.assertTrue(inherits_linked_detection(cylinder))
+
+
+class HomeAndRegisterMotionTest(unittest.TestCase):
+    def test_home_adds_no_io_and_origin_done_is_a_separate_detection(self):
+        self.assertIn("home", ACTION_DIRECTIONS)
+        self.assertEqual(ACTION_DIRECTIONS, ("same", "reverse", "stop", "home"))
+        parent = _step(
+            1, "servo", name="伺服输送", io=_PULSE_FULL,
+            detections=[_det("到位")],
+            motion={"mode": "velocity", "speed": 25},
+        )
+        alone = count_linked_executor_io([parent])
+        home = _step(
+            2, "servo", related=1, name="伺服回原点", direction="home",
+            same_position=True, io=_PULSE_FULL, detections=[_det("不要另计")],
+            motion={"mode": "position", "target": 0},
+        )
+        both = count_linked_executor_io([parent, home])
+        self.assertEqual(both["devices"], 1)
+        self.assertEqual(both["di"], alone["di"])
+        self.assertEqual(both["do"], alone["do"])
+        self.assertEqual(both["hs_do"], alone["hs_do"])
+        self.assertTrue(inherits_linked_detection(home))
+        self.assertFalse(inherits_linked_detection(parent))
+        self.assertEqual(home["flow"]["action_direction"], "home")
+        self.assertTrue(home["flow"]["same_position"])
+
+        rod = _step(1, "electric_actuator", name="推出", io=_PUSHROD_FULL, detections=[_det("伸出位")])
+        rod_home = _step(
+            2, "electric_actuator", related=1, name="推杆回原点", direction="home",
+            io=_PUSHROD_FULL, detections=[_det("多出来的")],
+        )
+        self.assertEqual(count_linked_executor_io([rod, rod_home])["di"], count_linked_executor_io([rod])["di"])
+        self.assertEqual(count_linked_executor_io([rod, rod_home])["do"], count_linked_executor_io([rod])["do"])
+        self.assertTrue(inherits_linked_detection(rod_home))
+
+        origin_done = {
+            "node_id": 3,
+            "name": "回原完成",
+            "type": "step",
+            "function": "status_feedback",
+            "executors": [],
+            "detections": [_det("回原完成")],
+            "flow": {"related_action_id": None, "action_direction": None},
+        }
+        with_done = count_linked_executor_io([parent, home, origin_done])
+        self.assertEqual(with_done["di"], alone["di"] + 1)
+        self.assertEqual(with_done["do"], alone["do"])
+
+        cylinder = _step(2, "cylinder", related=5, name="上升", direction="home", detections=[_det("上升到位")])
+        self.assertTrue(inherits_linked_detection(cylinder))
+        self.assertFalse(inherits_linked_detection({
+            "type": "step",
+            "flow": {"related_action_id": 5, "action_direction": "Home"},
+        }))
+
+    def test_speed_register_round_trip_adds_no_io(self):
+        fixed = _clean_executor({
+            "type": "servo",
+            "io_config": _PULSE_FULL,
+            "motion": {"mode": "velocity", "speed": 40, "speed_source": "number"},
+        })
+        self.assertEqual(fixed["motion"]["speed"], 40)
+        self.assertEqual(fixed["motion"]["speed_source"], "")
+        self.assertEqual(fixed["motion"]["speed_register"], "")
+
+        registered = _clean_executor({
+            "type": "servo",
+            "io_config": _PULSE_FULL,
+            "motion": {
+                "mode": "velocity",
+                "speed": 12,
+                "speed_source": "register",
+                "speed_register": "  D200  ",
+            },
+        })
+        self.assertEqual(registered["motion"]["speed"], 12)
+        self.assertEqual(registered["motion"]["speed_source"], "register")
+        self.assertEqual(registered["motion"]["speed_register"], "D200")
+        self.assertEqual(count_executor_io(registered), count_executor_io(fixed))
+
+        blank_address = normalize_motion({
+            "mode": "velocity",
+            "speed_source": "register",
+            "speed_register": "",
+        })
+        self.assertEqual(blank_address["speed_source"], "register")
+        self.assertEqual(blank_address["speed_register"], "")
+        self.assertIsNone(blank_address["speed"])
+        blank_note = normalize_motion({"speed_source": "register", "speed_register": "   "})
+        self.assertEqual(blank_note["speed_source"], "register")
+        self.assertEqual(blank_note["speed_register"], "")
+        self.assertIsNone(normalize_motion({"speed_source": "", "speed_register": "   "}))
+        self.assertIsNone(normalize_motion({"speed_source": "", "speed_register": 200}))
+
+        old = normalize_motion({"mode": "velocity", "speed": 25})
+        self.assertEqual(old["speed"], 25)
+        self.assertEqual(old["speed_source"], "")
+        self.assertEqual(old["speed_register"], "")
+        self.assertEqual(count_executor_io(_clean_executor({
+            "type": "servo",
+            "control_mode": "脉冲控制",
+            "motion": old,
+        }))["hs_do"], 1)
+
+        loaded = _normalize_node({
+            "node_id": 2,
+            "name": "回原点",
+            "type": "step",
+            "function": "actuator_output",
+            "executors": [{
+                "type": "servo",
+                "motion": {
+                    "mode": "velocity",
+                    "speed_source": "register",
+                    "speed_register": "触摸屏速度设定",
+                },
+            }],
+            "detections": [],
+            "flow": {"related_action_id": 1, "action_direction": "home", "same_position": True},
+        })
+        self.assertEqual(loaded["flow"]["action_direction"], "home")
+        self.assertTrue(loaded["flow"]["same_position"])
+        self.assertEqual(loaded["executors"][0]["motion"]["speed_source"], "register")
+        self.assertEqual(loaded["executors"][0]["motion"]["speed_register"], "触摸屏速度设定")
+        self.assertIsNone(loaded["executors"][0]["motion"]["speed"])
+        self.assertEqual(loaded["executor"]["motion"]["speed_register"], "触摸屏速度设定")
+
+    def test_linked_detection_reuses_one_switch(self):
+        origin = {
+            "node_id": 1,
+            "name": "取袋到位",
+            "type": "step",
+            "function": "status_feedback",
+            "executors": [],
+            "detections": [_det("取袋到位")],
+            "flow": {"related_action_id": None, "action_direction": None},
+        }
+        reuse = {
+            "node_id": 2,
+            "name": "同一开关",
+            "type": "step",
+            "function": "status_feedback",
+            "executors": [],
+            "detections": [],
+            "flow": {"related_action_id": 1, "action_direction": None},
+        }
+        alone = count_linked_executor_io([origin])
+        both = count_linked_executor_io([origin, reuse])
+        self.assertEqual(alone["di"], 1)
+        self.assertEqual(both["di"], 1)
+        self.assertEqual(both["devices"], 0)
+        self.assertEqual(both["do"], 0)
+        self.assertFalse(inherits_linked_detection(reuse))
 
 
 if __name__ == "__main__":
