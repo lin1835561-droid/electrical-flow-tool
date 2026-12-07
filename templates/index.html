@@ -48,7 +48,7 @@
 
           <!-- phase3-update2-007：视图操作 -->
           <h3 class="toolbar-h3-gap">视图</h3>
-          <p class="toolbar-tip">拖动空白处 = 移动视野<br>滚轮 = 上下翻动<br>Ctrl + 滚轮 = 缩放</p>
+          <p class="toolbar-tip">拖动空白处 = 移动视野<br>滚轮 = 上下翻动<br>Ctrl + 滚轮 = 缩放<br>拖线到边上 = 自动平移</p>
           <button class="toolbar-btn" onclick="resetView()" title="缩放回100%、视野归零">⟲ 复位视图</button>
         </aside>
 
@@ -116,13 +116,15 @@
             </div>
 
             <!-- 关联动作：任何执行机构都能指回前面某一步，算同一台设备。
-                 数据仍写在 flow.related_action_id。结构节点不显示本区。 -->
+                 数据仍写在 flow.related_action_id。结构节点不显示本区。
+                 下拉是可搜索的：输入关键字（如「取袋」）即筛出含这些字的候选。 -->
             <div id="related-action-section" style="display:none;">
               <h4>关联动作 <span class="side-tag side-tag-do">同一台设备</span></h4>
-              <label for="related-action-select">关联到之前的动作</label>
-              <select id="related-action-select">
-                <option value="">无</option>
-              </select>
+              <label for="related-action-input">关联到之前的动作</label>
+              <div id="related-combo">
+                <input type="text" id="related-action-input" autocomplete="off" placeholder="点开列表，或输入关键字筛选（如 取袋）">
+                <div id="related-action-list" class="combo-list" style="display:none;"></div>
+              </div>
               <small id="related-action-hint" class="related-action-hint">选前面已经做过的一步。这一步和它算同一台设备，类型、型号、控制方式会跟着带过来。哪种执行机构都能选。</small>
               <div id="inherited-device-name" style="display:none;">
                 <label for="inherited-device-name-input">器件名称</label>
@@ -134,6 +136,7 @@
                   <option value="">请选择（必填）</option>
                   <option value="same">同方向（再次执行）</option>
                   <option value="reverse">反方向（复位/返回）</option>
+                  <option value="home" hidden>回原点</option>
                   <option value="stop" hidden>停止</option>
                 </select>
                 <small id="action-direction-hint" class="related-action-hint"></small>

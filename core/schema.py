@@ -191,10 +191,11 @@ FAIL_ACTIONS = ("alarm_stop", "alarm_pause", "retry", "ignore", "rollback")
 # v1.9：这份名单同时决定「同方向还要不要问同一位置」。在名单里 → 问；不在 → 同方向直接沿用检测。
 CHECKLIST_IO_TYPES = ("servo", ELECTRIC_ACTUATOR_TYPE)
 
-# 已关联步骤的动作方向（v1.9，v1.13 增加 stop）。缺省 None = 还没选（旧数据）。
-# 只在 related_action_id 有值时必填。stop 只给伺服 / 电动推杆（CHECKLIST_IO_TYPES）。
-# 气缸、阀等没有这一项。选了 stop 也不另占点。
-ACTION_DIRECTIONS = ("same", "reverse", "stop")
+# 已关联步骤的动作方向（v1.9，v1.13 增加 stop，v1.14 增加 home 回原点）。缺省 None = 还没选（旧数据）。
+# 只在 related_action_id 有值时必填。stop / home 只给伺服 / 电动推杆（CHECKLIST_IO_TYPES）。
+# 气缸、阀等没有这一项。选了 stop / home 也不另占点 —— 回原点在程序里是找原点的连续正反动作，
+# 由伺服/程序自己完成，原点开关与「回原完成」另由检测步表达。
+ACTION_DIRECTIONS = ("same", "reverse", "stop", "home")
 
 # v1.12：伺服这一步怎么走完。只存在 executors[].motion，不进 flow，也不另占 DI/DO。
 # v1.13：走位置靠伺服自己报到位；走速度只记速度，转起来就算这一步成功。
@@ -733,12 +734,17 @@ def normalize_motion(raw: Any) -> Optional[dict[str, Any]]:
     旧文件没有 motion。不要补一个假的目标位置或速度。
     已经填过的数，界面收起时也原样保留。
     confirm_detection / stop_detection 同样保留。v1.13 起不拿它们判断成功，也不要因此删掉。
+    v1.14：速度可标为「由寄存器设定」（speed_source="register"），speed_register 记
+    寄存器地址或用途说明（地址没定可留空，由写程序的 agent 安排）。旧数据两键缺省
+    视为固定值，原样兼容。
     """
     if not isinstance(raw, dict):
         return None
     mode = raw.get("mode") if raw.get("mode") in MOTION_MODES else ""
     target = _clean_free_number(raw.get("target"))
     speed = _clean_free_number(raw.get("speed"))
+    speed_source = "register" if raw.get("speed_source") == "register" else ""
+    speed_register = raw.get("speed_register").strip() if isinstance(raw.get("speed_register"), str) else ""
     if "unit" in raw and isinstance(raw.get("unit"), str):
         unit = raw["unit"].strip()
     elif mode == "position" or target is not None:
@@ -751,6 +757,7 @@ def normalize_motion(raw: Any) -> Optional[dict[str, Any]]:
     if (
         not mode and target is None and speed is None and position_ref is None
         and confirm is None and stop is None and unit in ("", "mm")
+        and not speed_source and not speed_register
     ):
         return None
     return {
@@ -759,6 +766,8 @@ def normalize_motion(raw: Any) -> Optional[dict[str, Any]]:
         "unit": unit,
         "position_ref": position_ref,
         "speed": speed,
+        "speed_source": speed_source,
+        "speed_register": speed_register,
         "confirm_detection": confirm,
         "stop_detection": stop,
     }
@@ -1034,7 +1043,7 @@ def _grouped_detection_di(by_id: dict[int, dict[str, Any]], groups: dict[int, li
             flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
             hides = _cylinder_link_hides_detections(node, by_id)
             if inherits_linked_detection(node, list(by_id.values())) and (
-                flow.get("action_direction") == "stop" or not hides
+                flow.get("action_direction") in ("stop", "home") or not hides
             ):
                 continue
             raw = node.get("detections")
@@ -1101,7 +1110,7 @@ def inherits_linked_detection(node: Any, nodes: Any = None) -> bool:
     flow = node.get("flow") if isinstance(node.get("flow"), dict) else {}
     if _as_int(flow.get("related_action_id")) is None:
         return False
-    if flow.get("action_direction") == "stop":
+    if flow.get("action_direction") in ("stop", "home"):
         return True
     if flow.get("action_direction") != "same":
         return False

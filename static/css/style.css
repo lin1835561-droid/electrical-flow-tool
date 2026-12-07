@@ -2017,3 +2017,54 @@ html, body {
     transform: none;
   }
 }
+
+/* ---------- 关联动作可搜索下拉（input + 自绘候选列表） ---------- */
+#related-combo {
+  position: relative;
+}
+
+#related-action-input {
+  width: 100%;
+  padding: 6px 8px;
+  background: var(--bg-input);
+  color: var(--text-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  font-family: inherit;
+  font-size: 13px;
+}
+
+#related-action-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.combo-list {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  z-index: 60;
+}
+
+.combo-item {
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--text-1);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.combo-item:hover,
+.combo-item.active {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}

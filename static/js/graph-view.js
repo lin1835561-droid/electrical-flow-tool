@@ -283,19 +283,22 @@ function gvRefresh() {
             selectedNodeId !== null && selectedNodeId !== undefined;
 
   if (gvMode === GV_MODE_REACH) {
-    if (!has) { gvExit(); return; }        // 取消选中 → 自动收工
-    gvRootId = selectedNodeId;             // 跟随选中：连续点不同块切换很顺手
-    gvComputeReach();
-    gvHint = "已点亮 " + gvName(gvRootId) + " 及其全部下游（共 " +
-             Object.keys(gvOnNodes).length + " 个块），其余已淡出。";
+    // T027：点空白、拖动画布都会把 selectedNodeId 变成 null ——
+    // 那只是「取消选中」，不等于「不要点亮了」。高亮必须留着，否则一拖图就灭。
+    // 只有真的换了另一个块，才把它当作新起点重算。
+    if (has && gvRootId !== selectedNodeId) {
+      gvRootId = selectedNodeId;             // 跟随选中：连续点不同块切换很顺手
+      gvComputeReach();
+      gvHint = "已点亮 " + gvName(gvRootId) + " 及其全部下游（共 " +
+               Object.keys(gvOnNodes).length + " 个块），其余已淡出。";
+    }
   } else if (gvMode === GV_MODE_ROUTE) {
-    if (!has) { gvExit(); return; }
     // 正在等用户点新起点时，别被这条"跟随选中"搅乱
     if (gvPickingRoot) { gvPaint(); gvSyncUI(); return; }
     // 选中换了块（例如从体检 / 搜索定位过来）→ 以新块为起点重新开始。
     // 注意：route 模式下点画布是被拦截的（= 选终点），不会走到这里，
     // 所以这个分支不会跟「点终点」冲突。
-    if (gvRootId !== selectedNodeId) {
+    if (has && gvRootId !== selectedNodeId) {
       gvSetRoot(selectedNodeId);
       return;
     }
@@ -434,6 +437,8 @@ function gvSolveRoute(toId) {
 // ---------- 拦画布点击（捕获阶段，因此不必改 editor.js）----------
 // 「查通路」模式要拦（点块 = 选终点 / 选新起点）。
 // 「点亮下游」不拦 —— 点块就是正常选中，高亮在重绘后自动跟随。
+var gvEmptyDown = null;   // 点亮模式下在空白处按下的位置（用来分辨"点一下"和"拖着走"）
+
 function gvBindCanvas() {
   var svg = document.getElementById("main-svg");
   if (!svg) return;
@@ -452,6 +457,15 @@ function gvBindCanvas() {
       return;
     }
 
+    // 点亮模式：在空白/连线上按下 → 先记位置，等松手再决定。
+    // 拖动画面（平移）必须保住点亮，只有"按下去没动就松手"才算取消。
+    // 不拦事件 —— 平移和取消选中仍交给 editor.js。
+    var onHandle = !!(evt.target.closest && evt.target.closest(".connect-handle"));
+    if (gvMode === GV_MODE_REACH && id === null && !onHandle && evt.button === 0) {
+      gvEmptyDown = { x: evt.clientX, y: evt.clientY };
+      return;
+    }
+
     if (gvMode !== GV_MODE_ROUTE) return;
     evt.stopPropagation();
     evt.preventDefault();
@@ -465,6 +479,19 @@ function gvBindCanvas() {
     } else {
       gvExit();
       setStatus("已取消查通路");
+    }
+  }, true);
+
+  // 松手时才判断"这是单击还是拖动"：位移小于 4px 才算单击空白 → 取消点亮
+  document.addEventListener("mouseup", function (evt) {
+    if (!gvEmptyDown) return;
+    var dx = evt.clientX - gvEmptyDown.x;
+    var dy = evt.clientY - gvEmptyDown.y;
+    var moved = Math.sqrt(dx * dx + dy * dy);
+    gvEmptyDown = null;
+    if (gvMode === GV_MODE_REACH && moved < 4) {
+      gvExit();
+      if (typeof setStatus === "function") setStatus("已取消高亮");
     }
   }, true);
 }
