@@ -4,7 +4,7 @@
     "docs/SCHEMA.md"
   ],
   "body_path": "memory/features/parts-request-list.md",
-  "content_hash": "sha256:0f8219872c42394a2130c0efebcc12b85678c87f7f724bab5d8da51d68594758",
+  "content_hash": "sha256:ad6ec39ad41e7b71753e5ac5b858ba17045ecba0d5eb4484876b79b3dbc9686b",
   "created_at": "2026-10-15T08:10:22+00:00",
   "evidence": [],
   "id": "feature.parts-request-list",
@@ -17,5 +17,5 @@
   "tags": [],
   "title": "请购清单",
   "type": "feature",
-  "updated_at": "2026-12-17T08:20:34+00:00"
+  "updated_at": "2026-12-17T09:20:28+00:00"
 }
