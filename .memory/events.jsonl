@@ -44,3 +44,5 @@
 {"actor":"agent","event":"memory.superseded","id":"decision.schema-v117","reason":"工程契约已从 v1.17 改为 v1.18。v1.17 的器件名称和气缸端规则仍有效，当前版本以 v1.18 为准。","timestamp":"2026-12-17T08:20:34+00:00"}
 {"actor":"agent","event":"memory.updated","id":"feature.parts-request-list","timestamp":"2026-12-17T09:20:28+00:00"}
 {"actor":"agent","event":"memory.updated","id":"feature.plc-and-hmi","timestamp":"2026-12-17T09:20:28+00:00"}
+{"actor":"agent","event":"memory.updated","id":"decision.parts-from-archive","timestamp":"2026-12-17T09:22:50+00:00"}
+{"actor":"agent","event":"memory.updated","id":"decision.schema-v118","timestamp":"2026-12-17T09:22:50+00:00"}

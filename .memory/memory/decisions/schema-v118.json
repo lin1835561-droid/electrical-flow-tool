@@ -5,7 +5,7 @@
     "docs/PHASE4-INTEGRATION.md"
   ],
   "body_path": "memory/decisions/schema-v118.md",
-  "content_hash": "sha256:aad5bf075e3abc2364cc2e468ed0225e4fcfc425e89f7852421da513c61714f7",
+  "content_hash": "sha256:fd14cc867524c49a421c0e49d9cabc2ac5ed7c013579d28cdfee68c282d58f3c",
   "created_at": "2026-12-17T08:20:34+00:00",
   "evidence": [],
   "id": "decision.schema-v118",
@@ -17,5 +17,5 @@
   "tags": [],
   "title": "契约是 Schema v1.18",
   "type": "decision",
-  "updated_at": "2026-12-17T08:20:34+00:00"
+  "updated_at": "2026-12-17T09:22:50+00:00"
 }
