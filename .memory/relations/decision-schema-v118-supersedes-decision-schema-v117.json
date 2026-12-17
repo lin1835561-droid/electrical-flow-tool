@@ -1,0 +1,10 @@
+{
+  "content_hash": "sha256:1a5c1d494533ee925e2d84cead013758a98d0b31978673ea98f391249b8820a9",
+  "created_at": "2026-12-17T08:20:34+00:00",
+  "from": "decision.schema-v118",
+  "id": "rel.decision-schema-v118-supersedes-decision-schema-v117",
+  "predicate": "supersedes",
+  "status": "active",
+  "to": "decision.schema-v117",
+  "updated_at": "2026-12-17T08:20:34+00:00"
+}

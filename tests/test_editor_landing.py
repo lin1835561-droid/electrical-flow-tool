@@ -206,7 +206,7 @@ const editorTest = `
   must(harness.pickerCalls === 0, "a granted handle writes the opened file");
   must(statusMessage.indexOf("已保存：取袋.json") >= 0, statusMessage);
   const saved = JSON.parse(written);
-  must(saved.schema_version === "1.17", "export keeps the current schema");
+  must(saved.schema_version === "1.18", "export keeps the current schema");
   must(saved.nodes.length === 1 && saved.nodes[0].name === "取袋", "save writes the project nodes");
   must(saved.devices.length === 1, "save writes the device library");
 

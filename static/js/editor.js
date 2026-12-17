@@ -41,7 +41,7 @@ const SNAP = 20;           // 吸附网格步长
 const TYPE_NAMES = { step: "步骤", merge: "汇合", branch: "分支", end: "结束", decision: "判断" };
 const ACTION_NAMES = { on_success: "成功", on_fail: "失败", parallel: "同时" };
 // 导出文件的版本号。不要抄工程文件里的旧号（曾经一直停在 1.6）。
-const SCHEMA_VERSION = "1.17";
+const SCHEMA_VERSION = "1.18";
 
 // ====== 工具函数 ======
 function findNode(id) {
@@ -491,18 +491,34 @@ function selectNode(id) {
   render();
 }
 
+function propertyStepHeading(node) {
+  if (!node || node.node_id === undefined || node.node_id === null || node.node_id === "") return "";
+  return "#" + node.node_id;
+}
+
+function syncPropertyStepHeading(node) {
+  const badge = document.getElementById("prop-step-no");
+  if (!badge) return;
+  const text = propertyStepHeading(node);
+  badge.textContent = text;
+  if (text) badge.removeAttribute("hidden");
+  else badge.setAttribute("hidden", "");
+}
+
 function refreshProperties() {
   const box = document.getElementById("node-properties");
   const empty = document.querySelector(".properties-panel .no-selection");
   const n = findNode(selectedNodeId);
 
   if (!n) {
+    syncPropertyStepHeading(null);
     if (box) box.style.display = "none";
     if (empty) empty.style.display = "";
     refreshFlowSection();      // 无选中 → 隐藏「流程控制」
     refreshSignalSections();   // 无选中 → 隐藏「信号角色 / 执行机构 / 检测元件」
     return;
   }
+  syncPropertyStepHeading(n);
   if (box) box.style.display = "block";
   if (empty) empty.style.display = "none";
 
@@ -2829,9 +2845,18 @@ const CYLINDER_END_STRIP = [
 // 选了类型以后，卡片上只留跟这个类型有关的格子。没写的都藏起来，数据仍留在节点上。
 const EXEC_CARD_RULES = {
   cylinder: { model: "型号", control: true, ends: true, spec: ["end_a_name", "end_b_name"] },
-  servo: { model: "驱动器型号", io: true },
+  servo: {
+    model: "驱动器型号",
+    io: true,
+    spec: ["has_brake"],
+    hint: "带刹车时，抱闸继电器由驱动器自己的抱闸输出控制，不另占 PLC 的输入或输出。"
+  },
   electric_actuator: { model: "型号", spec: ["controller_model", "actuator_mode"], io: true },
-  vacuum: { model: "型号", spec: ["vacuum_detect", "vacuum_break"] },
+  vacuum: {
+    model: "型号",
+    spec: ["vacuum_detect", "vacuum_break_mode"],
+    hint: "吸盘自带破真空占 2 个输出。单独的破真空阀只占 1 个输出。真空检测占 1 个输入。"
+  },
   vfd: { spec: ["power", "speed_mode", "reversible", "fault_signal"] },
   motor: { spec: ["power", "direction_mode", "thermal_relay"] },
   heater: {
@@ -2871,7 +2896,7 @@ const DETECTION_FIELDS_BY_TYPE = {
   "接近开关": ["measured_object", "detect_distance", "sensor_size"],
   "磁性开关": ["measured_object"],
   "压力": ["measured_object", "pressure_sign", "pressure_form", "range_text"],
-  "温度": ["measured_object", "temp_sensor_kind"],
+  "温度": ["measured_object", "temp_sensor_kind", "heater_unit_count", "unit_power_w"],
   "称重": ["measured_object", "range_text", "sensor_count", "weigh_readout"],
   "料位": ["measured_object", "level_method"],
   "编码器": ["measured_object", "pulses_per_rev"]
@@ -2897,6 +2922,8 @@ const DETECTION_DETAIL_LABELS = {
   pressure_form: "形式",
   range_text: "量程",
   temp_sensor_kind: "传感器种类",
+  heater_unit_count: "加热单元数量",
+  unit_power_w: "单根功率(W)",
   sensor_count: "传感器数量",
   weigh_readout: "读出方式",
   level_method: "检测方式",
@@ -3252,9 +3279,16 @@ function cleanSpec(raw) {
     const text = asStr(r[key]).trim();
     if (choices[key].indexOf(text) >= 0) out[key] = text;
   });
-  ["vacuum_detect", "vacuum_break", "reversible", "fault_signal", "thermal_relay", "home", "speed_adjust", "temp_reached"].forEach(function (key) {
+  ["vacuum_detect", "vacuum_break", "break_only", "reversible", "fault_signal", "thermal_relay", "home", "speed_adjust", "temp_reached", "has_brake"].forEach(function (key) {
     if (r[key] === true) out[key] = true;
   });
+  if (r.vacuum_break_mode === "break_only") {
+    out.break_only = true;
+    out.vacuum_break = true;
+  } else if (r.vacuum_break_mode === "builtin") {
+    out.vacuum_break = true;
+    delete out.break_only;
+  }
   ["custom_di", "custom_do"].forEach(function (key) {
     if (!Object.prototype.hasOwnProperty.call(r, key)) return;
     const num = Number(r[key]);
@@ -3397,6 +3431,31 @@ function splitSensorExecutors(executors) {
   return { kept: kept, moved: moved };
 }
 
+function cleanPositiveNumber(value) {
+  if (typeof value === "boolean" || value === null || value === undefined) return null;
+  const text = typeof value === "number" ? String(value) : asStr(value).trim();
+  if (!text) return null;
+  const num = Number(text);
+  if (!isFinite(num) || num <= 0) return null;
+  return num;
+}
+
+function cleanPositiveInt(value) {
+  const num = cleanPositiveNumber(value);
+  if (num === null || Math.round(num) !== num) return null;
+  return num;
+}
+
+function heaterUnitCountOf(detection) {
+  const count = cleanPositiveInt(detection && detection.heater_unit_count);
+  return count === null ? 1 : count;
+}
+
+function unitPowerWOf(detection) {
+  const power = cleanPositiveNumber(detection && detection.unit_power_w);
+  return power === null ? 600 : power;
+}
+
 function normalizeDetectionItem(raw) {
   const r = asPlainDict(raw);
   const migrated = migrateDetectionRecord(r);
@@ -3412,6 +3471,12 @@ function normalizeDetectionItem(raw) {
   for (let i = 0; i < DETECTION_DETAIL_FIELDS.length; i++) {
     const key = DETECTION_DETAIL_FIELDS[i];
     item[key] = keep[key] ? migrated.details[key] : "";
+  }
+  if (item.type === "温度") {
+    const count = cleanPositiveInt(r.heater_unit_count);
+    if (count !== null) item.heater_unit_count = count;
+    const power = cleanPositiveNumber(r.unit_power_w);
+    if (power !== null) item.unit_power_w = power;
   }
   const legacy = cleanLegacyExecutor(r.legacy_executor);
   if (legacy) item.legacy_executor = legacy;
@@ -4487,6 +4552,12 @@ function specSelectRow(labelText, key, options, value) {
   return wrap;
 }
 
+function vacuumBreakMode(spec) {
+  if (spec && spec.break_only === true) return "break_only";
+  if (spec && spec.vacuum_break === true) return "builtin";
+  return "";
+}
+
 function specCheckRow(labelText, key, checked) {
   const lab = document.createElement("label");
   lab.className = "exec-io-choice";
@@ -4525,10 +4596,15 @@ function buildSpecFields(item) {
   box.appendChild(specCheckRow("原点", "home", spec.home));
   box.appendChild(specCheckRow("调速", "speed_adjust", spec.speed_adjust));
   box.appendChild(specCheckRow("真空检测", "vacuum_detect", spec.vacuum_detect));
-  box.appendChild(specCheckRow("破真空阀", "vacuum_break", spec.vacuum_break));
+  box.appendChild(specSelectRow("破真空", "vacuum_break_mode", [
+    ["", "无"],
+    ["builtin", "吸盘自带破真空"],
+    ["break_only", "单独的破真空阀"]
+  ], vacuumBreakMode(spec)));
   box.appendChild(specTextRow("A端名称", "end_a_name", spec.end_a_name, "伸出"));
   box.appendChild(specTextRow("B端名称", "end_b_name", spec.end_b_name, "缩回"));
   box.appendChild(specCheckRow("温度到达信号", "temp_reached", spec.temp_reached));
+  box.appendChild(specCheckRow("带刹车", "has_brake", spec.has_brake));
   return box;
 }
 
@@ -5080,10 +5156,34 @@ function buildDetectCard(item, index) {
   DETECTION_DETAIL_FIELDS.forEach(function (key) {
     card.appendChild(detectionDetailField(key, item));
   });
+  card.appendChild(detectionNumberField("heater_unit_count", "加热单元数量", item, 1, "1", "几套加热共用这 1 个温度到达信号，不按套数另加输入点。"));
+  card.appendChild(detectionNumberField("unit_power_w", "单根功率(W)", item, 600, "any", "可留空，按 600W 计。"));
   card.appendChild(buildCustomValueFields("detect", item));
   card.appendChild(buildNewTypeForm("detect"));
   applyDetectionDetails(card, currentDetectTypeOfCard(card, item.type));
   return card;
+}
+
+function detectionNumberField(key, labelText, item, fallback, step, hintText) {
+  const wrap = fieldWrap(labelText);
+  wrap.setAttribute("data-detail", key);
+  const inp = document.createElement("input");
+  inp.type = "number";
+  inp.min = key === "heater_unit_count" ? "1" : "0";
+  inp.step = step;
+  inp.setAttribute("data-field", key);
+  const parsed = key === "heater_unit_count"
+    ? cleanPositiveInt(item && item[key])
+    : cleanPositiveNumber(item && item[key]);
+  inp.value = parsed === null ? String(fallback) : String(parsed);
+  inp.placeholder = String(fallback);
+  wrap.appendChild(inp);
+  if (hintText) {
+    const hint = document.createElement("small");
+    hint.textContent = hintText;
+    wrap.appendChild(hint);
+  }
+  return wrap;
 }
 
 function detectionDetailField(key, item) {
@@ -5201,11 +5301,13 @@ function carryMotion(item, prior) {
 function collectSpec(card, prior) {
   const spec = Object.assign({}, (prior && prior.spec) || {});
   if (!card) return cleanSpec(spec);
+  const modeRow = card.querySelector('[data-spec-row="vacuum_break_mode"]');
+  const modeVisible = !!(modeRow && modeRow.style.display !== "none");
   card.querySelectorAll("[data-spec]").forEach(function (inp) {
     const row = inp.closest("[data-spec-row]");
     if (row && row.style.display === "none") return;
     const key = inp.getAttribute("data-spec");
-    if (!key) return;
+    if (!key || key === "vacuum_break_mode") return;
     if (inp.type === "checkbox") spec[key] = inp.checked === true;
     else {
       const text = asStr(inp.value).trim();
@@ -5213,6 +5315,18 @@ function collectSpec(card, prior) {
       else delete spec[key];
     }
   });
+  if (modeVisible) {
+    const modeEl = modeRow.querySelector('[data-spec="vacuum_break_mode"]');
+    const mode = modeEl ? modeEl.value : "";
+    delete spec.vacuum_break;
+    delete spec.break_only;
+    delete spec.vacuum_break_mode;
+    if (mode === "builtin") spec.vacuum_break = true;
+    if (mode === "break_only") {
+      spec.break_only = true;
+      spec.vacuum_break = true;
+    }
+  }
   return cleanSpec(spec);
 }
 
@@ -5280,7 +5394,7 @@ function collectDetections(prev) {
     const priorItem = prior[i] || {};
     const details = detailBagFromCard(card, priorItem);
     const fields = collectFields(card, priorItem);
-    out.push(normalizeDetectionItem(Object.assign({}, details, {
+    const payload = Object.assign({}, details, {
       device_id: asStr(priorItem.device_id).trim(),
       type: currentDetectTypeOfCard(card, priorItem.type),
       part_model: cardFieldValue(card, "part_model").trim(),
@@ -5289,7 +5403,14 @@ function collectDetections(prev) {
       cylinder_end: priorItem.cylinder_end,
       fields: fields || undefined,
       legacy_executor: priorItem.legacy_executor
-    })));
+    });
+    ["heater_unit_count", "unit_power_w"].forEach(function (key) {
+      const input = card.querySelector('[data-field="' + key + '"]');
+      const row = input ? input.closest("[data-detail]") : null;
+      if (!input || (row && row.style.display === "none")) return;
+      payload[key] = input.value;
+    });
+    out.push(normalizeDetectionItem(payload));
   }
   return out;
 }

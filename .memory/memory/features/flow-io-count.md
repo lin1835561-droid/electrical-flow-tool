@@ -1,3 +1,3 @@
 按类型和关联计 DI/DO，关联步跟着链尾，不把旧类型另算一台.
 
-执行器可填 device_name，关联步只读链尾那一份。气缸端名称由用户定，同一台同一端的检测只计一次。单电控或没写控制方式是 1 个 DO，双电控是 2 个 DO。伺服和电动推杆按勾选并集，停止步不另占点。权威实现是 core/schema.py 的 count_linked_executor_io，浏览器侧 static/js/executor-io.js 用同一套规则。正式 IO 表导出还没有单独页面。
+执行器可填 device_name，关联步只读链尾那一份。气缸端名称由用户定，同一台同一端的检测只计一次。单电控或没写控制方式是 1 个 DO，双电控是 2 个 DO。伺服和电动推杆按勾选并集，停止步不另占点。伺服 spec.has_brake 不加 PLC 点。温度检测的加热单元数量和单根功率不把温度到达加成多路，仍是 1 个 DI。吸盘自带破真空（vacuum_break，没有 break_only）是 2 个 DO；单独的破真空/通大气阀（break_only）是 1 个 DO。旧数据只有 vacuum_break 时仍是 2，不要凭步骤名改。同一台里每一步都是 break_only 才按 1；有一步是吸盘就并成 2。关联步类型过期且自己没有真空角色时，计点沿用链尾的破真空标志，不改写存着的类型。权威实现是 core/schema.py 的 count_linked_executor_io，浏览器单台预览是 static/js/executor-io.js 的 countExecutorIo。契约是 Schema v1.18。正式 IO 表导出还没有单独页面。

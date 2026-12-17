@@ -1,0 +1,21 @@
+{
+  "anchors": [
+    "core/schema.py",
+    "docs/SCHEMA.md",
+    "docs/PHASE4-INTEGRATION.md"
+  ],
+  "body_path": "memory/decisions/schema-v118.md",
+  "content_hash": "sha256:aad5bf075e3abc2364cc2e468ed0225e4fcfc425e89f7852421da513c61714f7",
+  "created_at": "2026-12-17T08:20:34+00:00",
+  "evidence": [],
+  "id": "decision.schema-v118",
+  "source": {
+    "kind": "agent",
+    "task": "Schema v1.18 step number, brake, heater units, vacuum DO, and parts rules"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "契约是 Schema v1.18",
+  "type": "decision",
+  "updated_at": "2026-12-17T08:20:34+00:00"
+}

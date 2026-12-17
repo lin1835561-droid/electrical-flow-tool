@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
-SCHEMA_VERSION = "1.17"
+SCHEMA_VERSION = "1.18"
 
 # v1.10：分支的出线不是二选一，每一条都同时开始。
 PARALLEL_ACTION = "parallel"
@@ -118,8 +118,8 @@ SPEC_TEXT_KEYS = (
     "end_a_name", "end_b_name",
 )
 SPEC_BOOL_KEYS = (
-    "vacuum_detect", "vacuum_break", "reversible", "fault_signal",
-    "thermal_relay", "home", "speed_adjust", "temp_reached",
+    "vacuum_detect", "vacuum_break", "break_only", "reversible", "fault_signal",
+    "thermal_relay", "home", "speed_adjust", "temp_reached", "has_brake",
 )
 SPEC_COUNT_KEYS = ("custom_di", "custom_do")
 SPEC_TEXT_CHOICES = {
@@ -522,6 +522,13 @@ def clean_executor_spec(raw: Any) -> Optional[dict[str, Any]]:
     for key in SPEC_BOOL_KEYS:
         if raw.get(key) is True:
             out[key] = True
+    mode = raw.get("vacuum_break_mode")
+    if mode == "break_only":
+        out["break_only"] = True
+        out["vacuum_break"] = True
+    elif mode == "builtin":
+        out["vacuum_break"] = True
+        out.pop("break_only", None)
     for key in SPEC_COUNT_KEYS:
         value = raw.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -554,9 +561,15 @@ def is_gated_formula_type(type_: str) -> bool:
 def _formula_io(executor: dict[str, Any], type_: str) -> Optional[dict[str, int]]:
     """v1.15 新类型的点数。不是这些类型就返回 None，交给伺服 / 旧口径。"""
     if type_ == "vacuum":
+        # break_only：这一台只是破真空/通大气阀，1 个 DO。
+        # 没写时仍是吸盘：吸合 1，vacuum_break 再 +1（吸盘自带破真空 = 2）。
+        if _spec_flag(executor, "break_only"):
+            do = 1
+        else:
+            do = 1 + int(_spec_flag(executor, "vacuum_break"))
         return {
             "di": int(_spec_flag(executor, "vacuum_detect")),
-            "do": 1 + int(_spec_flag(executor, "vacuum_break")),
+            "do": do,
             "hs_di": 0,
             "hs_do": 0,
         }
@@ -611,6 +624,7 @@ def count_executor_io(executor: Any) -> dict[str, int]:
 
     伺服、电动推杆，以及 v1.15 的吸盘 / 变频 / 普通电机 / 加热 / 步进 / 振动器 / 自定义类型，
     用本函数的结果**替换**「每个 executor 算 1 个 DO」，不要再加一遍。
+    伺服 spec.has_brake 不计入。刹车继电器由驱动器抱闸输出控制。
     气缸、输送机、阀、指示灯、急停仍返回全 0。调用方对气缸按单电控 1、双电控 2 计 DO，其余仍是一台 1 个 DO。
 
     旧伺服（没有 io_config.control_bus）：
@@ -871,8 +885,16 @@ def _merge_specs(executors: list[dict[str, Any]]) -> dict[str, Any]:
     """同一台设备上 spec 取并集。空的控制方式不要被「通讯」盖掉，否则旧勾选会被当成 0。"""
     out: dict[str, Any] = {}
     for key in SPEC_BOOL_KEYS:
+        if key == "break_only":
+            continue
         if any(_spec_flag(ex, key) for ex in executors):
             out[key] = True
+    # 整台都是单独的破真空阀才保持 1 个 DO。有一步是吸盘，破真空并进这台，按 2 个 DO。
+    break_flags = [_spec_flag(ex, "break_only") for ex in executors]
+    if break_flags and all(break_flags):
+        out["break_only"] = True
+    if any(break_flags):
+        out["vacuum_break"] = True
 
     modes = [_spec_text(ex, "actuator_mode") for ex in executors]
     filled = [mode for mode in modes if mode]
@@ -969,6 +991,15 @@ def _first_exec_type(node: Any) -> str:
     return ""
 
 
+def _vacuum_role_flags(executor: Any) -> dict[str, bool]:
+    flags: dict[str, bool] = {}
+    if _spec_flag(executor, "break_only"):
+        flags["break_only"] = True
+    if _spec_flag(executor, "vacuum_break"):
+        flags["vacuum_break"] = True
+    return flags
+
+
 def _counted_executor(node: Any, executor: dict[str, Any], by_id: dict[int, dict[str, Any]]) -> dict[str, Any]:
     """关联步按链尾的类型计点。不改节点上存着的类型。"""
     root = _link_root(node, by_id)
@@ -982,6 +1013,14 @@ def _counted_executor(node: Any, executor: dict[str, Any], by_id: dict[int, dict
     copied["type"] = followed
     if followed == "cylinder":
         copied["control_mode"] = ""
+    if followed == "vacuum" and not _vacuum_role_flags(copied):
+        for source in _typed_executors(root):
+            inherited = _vacuum_role_flags(source)
+            if inherited:
+                spec = dict(_spec_dict(copied))
+                spec.update(inherited)
+                copied["spec"] = spec
+                break
     return copied
 
 
@@ -1651,6 +1690,56 @@ def remove_auto_cylinder_end(nodes: Any, node_id: int, end: str) -> list[int]:
     return changed
 
 
+def _clean_positive_number(value: Any) -> Optional[int | float]:
+    """大于 0 的数。布尔、空、非数字丢掉。整数值保持整数。"""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            value = float(text)
+        except ValueError:
+            return None
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")) or value <= 0:
+            return None
+        if value.is_integer():
+            return int(value)
+        return value
+    if isinstance(value, int):
+        if value > 0:
+            return value
+        return None
+    return None
+
+
+def _clean_positive_int(value: Any) -> Optional[int]:
+    number = _clean_positive_number(value)
+    if isinstance(number, int) and not isinstance(number, bool) and number >= 1:
+        return number
+    return None
+
+
+def heater_unit_count_of(detection: Any) -> int:
+    """温度检测的加热单元数量。没写或无效 = 1。不参与 DI 计数。"""
+    if isinstance(detection, dict):
+        count = _clean_positive_int(detection.get("heater_unit_count"))
+        if count is not None:
+            return count
+    return 1
+
+
+def unit_power_w_of(detection: Any) -> int | float:
+    """温度检测的单根功率（W）。没写或无效 = 600。不参与 DI 计数。"""
+    if isinstance(detection, dict):
+        power = _clean_positive_number(detection.get("unit_power_w"))
+        if power is not None:
+            return power
+    return 600
+
+
 def _detail_text(value: Any) -> str:
     """检测附加字段：字符串去空白；数字写成数字的文本；其余当没填。"""
     if isinstance(value, str):
@@ -1791,6 +1880,13 @@ def normalize_detection(raw: Any, *, include_device_id: bool = True) -> dict[str
     out["signal_type"] = signal.strip() if isinstance(signal, str) else ""
     for key in DETECTION_DETAIL_KEYS:
         out[key] = details[key] if key in applicable else ""
+    if type_ == "温度":
+        count = _clean_positive_int(source.get("heater_unit_count"))
+        if count is not None:
+            out["heater_unit_count"] = count
+        power = _clean_positive_number(source.get("unit_power_w"))
+        if power is not None:
+            out["unit_power_w"] = power
     end = source.get("cylinder_end")
     if end in CYLINDER_ENDS:
         out["cylinder_end"] = end

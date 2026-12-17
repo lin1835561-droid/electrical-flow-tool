@@ -231,6 +231,23 @@ html, body {
   letter-spacing: 1px;
 }
 
+.prop-step-no {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(47, 111, 224, 0.22);
+  color: #d6e4ff;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.prop-step-no[hidden] {
+  display: none;
+}
+
 .no-selection {
   color: var(--text-3);
   font-size: 13px;
@@ -335,6 +352,16 @@ html, body {
   pointer-events: none;
 }
 
+.node .node-step-no {
+  fill: #9eb6e6;
+  font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  text-anchor: start;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
 /* end 类型：实心矩形（填充更亮以示区别） */
 .node.node-end .node-shape {
   fill: #4f5563;
@@ -347,7 +374,8 @@ html, body {
   filter: drop-shadow(0 0 6px var(--accent-glow));
 }
 
-.node.selected .node-label {
+.node.selected .node-label,
+.node.selected .node-step-no {
   fill: #ffffff;
 }
 
@@ -599,7 +627,8 @@ html, body {
   stroke-width: 2.5;
 }
 
-#nodes-layer .node.drop-hover .node-label {
+#nodes-layer .node.drop-hover .node-label,
+#nodes-layer .node.drop-hover .node-step-no {
   fill: #7ee29a;
 }
 
@@ -1910,7 +1939,8 @@ html, body {
   filter: drop-shadow(0 0 5px var(--accent-glow));
 }
 
-#nodes-layer .node.hl-on .node-label {
+#nodes-layer .node.hl-on .node-label,
+#nodes-layer .node.hl-on .node-step-no {
   fill: var(--text-0);
 }
 

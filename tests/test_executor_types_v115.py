@@ -46,7 +46,7 @@ def _step(node_id, type_, **kwargs):
 
 class NewTypeIoTest(unittest.TestCase):
     def test_version_and_legacy_types_are_not_rewritten(self):
-        self.assertEqual(SCHEMA_VERSION, "1.17")
+        self.assertEqual(SCHEMA_VERSION, "1.18")
         cleaned = _clean_executor({
             "device_id": "DV-3",
             "type": "valve",
@@ -390,7 +390,7 @@ const kept = normalizeExecutorItem({ type: "valve", device_id: "DV-3", model: "S
 must(kept.type === "valve" && kept.device_id === "DV-3" && kept.spec.power === "不要丢", "legacy row keeps device id and hidden spec");
 const values = EXECUTOR_TYPE_OPTIONS.map(function (pair) { return pair[0]; });
 must(values.indexOf("valve") < 0 && values.indexOf("servo") >= 0 && values.indexOf("vacuum") >= 0, "dropdown list");
-must(EXEC_CARD_RULES.servo.model === "驱动器型号" && !EXEC_CARD_RULES.servo.spec, "servo is driver model, no power");
+must(EXEC_CARD_RULES.servo.model === "驱动器型号" && EXEC_CARD_RULES.servo.spec.join(",") === "has_brake", "servo is driver model plus brake, no power");
 must(EXEC_CARD_RULES.cylinder.ends === true && !EXEC_CARD_RULES.cylinder.io, "cylinder shows end checks, not servo io");
 must(EXEC_CARD_RULES.vfd.spec.indexOf("power") >= 0 && !EXEC_CARD_RULES.vfd.model, "vfd hides the generic model");
 const endRule = sectionRuleFor({ type: "end", function: "other", executors: [], detections: [], flow: {} });

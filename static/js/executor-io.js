@@ -64,9 +64,10 @@
 
   function formulaIo(ex, type) {
     if (type === "vacuum") {
+      var breakOnly = specFlag(ex, "break_only");
       return {
         di: specFlag(ex, "vacuum_detect") ? 1 : 0,
-        do: 1 + (specFlag(ex, "vacuum_break") ? 1 : 0),
+        do: breakOnly ? 1 : (1 + (specFlag(ex, "vacuum_break") ? 1 : 0)),
         hs_di: 0,
         hs_do: 0
       };
@@ -166,6 +167,9 @@
       }
     }
     if (ex.type === "vacuum") {
+      if (specFlag(ex, "break_only")) {
+        return "单独的破真空阀占 1 个输出" + (t.di ? "，真空检测占 1 个输入" : "");
+      }
       return "吸盘占 1 个输出" + (t.do > 1 ? "，破真空阀再占 1 个输出" : "") + (t.di ? "，真空检测占 1 个输入" : "");
     }
     if (ex.type === "stepper") {
