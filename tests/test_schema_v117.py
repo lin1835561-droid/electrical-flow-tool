@@ -47,7 +47,7 @@ def _step(node_id, exec_type, **kwargs):
 
 class DeviceNameTest(unittest.TestCase):
     def test_old_executor_stays_blank_and_every_type_keeps_a_filled_name(self):
-        self.assertEqual(SCHEMA_VERSION, "1.17")
+        self.assertEqual(SCHEMA_VERSION, "1.18")
         old = _normalize_node({
             "node_id": 1,
             "name": "取袋气缸下降到位",
@@ -247,7 +247,7 @@ must(cylinderEndAlias(nodes[0], nodes[0].executors[0], "extend") === "取袋气�
 must(cylinderEndAlias(nodes[1], nodes[1].executors[0], "retract") === "取袋气缸缩回到位", "linked alias does not use the step's own name");
 must(toggleCylinderEnd(nodes[0], "extend", true).length === 0, "matching end is not added again");
 must(nodes[0].detections[0].signal_alias === "旧别名", "existing alias is not rewritten");
-must(SCHEMA_VERSION === "1.17", "editor schema version");
+must(SCHEMA_VERSION === "1.18", "editor schema version");
 `, context);
 """
         result = subprocess.run(

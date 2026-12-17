@@ -32,3 +32,13 @@
 {"actor":"agent","event":"relation.created","relation_id":"rel.question-button-indicator-in-flow-affects-feature-parts-request-list","timestamp":"2026-10-15T08:10:22+00:00"}
 {"actor":"agent","event":"memory.updated","id":"feature.local-project","timestamp":"2026-10-16T03:35:52+00:00"}
 {"actor":"agent","event":"memory.updated","id":"feature.local-project","timestamp":"2026-10-16T03:36:03+00:00"}
+{"actor":"agent","event":"memory.updated","id":"feature.flow-io-count","timestamp":"2026-12-17T08:20:34+00:00"}
+{"actor":"agent","event":"memory.updated","id":"feature.sfc-editor","timestamp":"2026-12-17T08:20:34+00:00"}
+{"actor":"agent","event":"memory.updated","id":"feature.parts-request-list","timestamp":"2026-12-17T08:20:34+00:00"}
+{"actor":"agent","event":"memory.created","id":"decision.schema-v118","timestamp":"2026-12-17T08:20:34+00:00"}
+{"actor":"agent","event":"relation.created","relation_id":"rel.decision-schema-v118-affects-feature-flow-io-count","timestamp":"2026-12-17T08:20:34+00:00"}
+{"actor":"agent","event":"relation.created","relation_id":"rel.decision-schema-v118-affects-feature-sfc-editor","timestamp":"2026-12-17T08:20:34+00:00"}
+{"actor":"agent","event":"relation.created","relation_id":"rel.decision-schema-v118-affects-feature-parts-request-list","timestamp":"2026-12-17T08:20:34+00:00"}
+{"actor":"agent","event":"memory.updated","id":"decision.parts-from-archive","timestamp":"2026-12-17T08:20:34+00:00"}
+{"actor":"agent","event":"memory.updated","id":"gotcha.linked-stale-type","timestamp":"2026-12-17T08:20:34+00:00"}
+{"actor":"agent","event":"memory.superseded","id":"decision.schema-v117","reason":"工程契约已从 v1.17 改为 v1.18。v1.17 的器件名称和气缸端规则仍有效，当前版本以 v1.18 为准。","timestamp":"2026-12-17T08:20:34+00:00"}

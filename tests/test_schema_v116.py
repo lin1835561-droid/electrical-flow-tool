@@ -249,7 +249,7 @@ class Flow3BaselineTest(unittest.TestCase):
         counted = count_linked_executor_io([_normalize_node(node) for node in raw["nodes"]])
         self.assertEqual(counted["di"], 12)
         self.assertEqual(counted["do"], 6)
-        self.assertEqual(SCHEMA_VERSION, "1.17")
+        self.assertEqual(SCHEMA_VERSION, "1.18")
 
 
 class JsV116Test(unittest.TestCase):

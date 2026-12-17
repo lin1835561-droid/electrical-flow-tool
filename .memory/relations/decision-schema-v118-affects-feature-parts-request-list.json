@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:f54a932f0fd1dbd9642d07753796db403cf8bef6911036ceda04d269aa135504",
+  "created_at": "2026-12-17T08:20:34+00:00",
+  "from": "decision.schema-v118",
+  "id": "rel.decision-schema-v118-affects-feature-parts-request-list",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.parts-request-list",
+  "updated_at": "2026-12-17T08:20:34+00:00"
+}

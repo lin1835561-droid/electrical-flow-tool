@@ -26,6 +26,11 @@ function layer(id) {
   return document.getElementById(id);
 }
 
+function stepBadgeText(node) {
+  if (!node || node.node_id === undefined || node.node_id === null || node.node_id === "") return "";
+  return "#" + node.node_id;
+}
+
 // 画布上的「本步时长」。没填就不画。单位在文件里是毫秒，这里换成秒给人看。
 function durationBadgeText(node) {
   const flow = node && node.flow;
@@ -433,9 +438,19 @@ function renderAll(nodes, connections, selectedId, selectedConnection) {
     const g = drawNode(nodeLayer, n.node_id, n.x, n.y, NODE_W, NODE_H, n.type, n.node_id === selectedId);
     const label = g.querySelector(".node-label");
     const badge = durationBadgeText(n);
+    const stepNo = stepBadgeText(n);
+    if (stepNo) {
+      const no = svgEl("text", {
+        class: "node-step-no",
+        x: 8,
+        y: 12
+      });
+      no.textContent = stepNo;
+      g.appendChild(no);
+    }
     if (label) {
       label.textContent = n.name || "";
-      if (badge) label.setAttribute("y", String(NODE_H / 2 - 7));
+      label.setAttribute("y", String(badge ? 27 : 32));
     }
     if (badge) {
       const sub = svgEl("text", {

@@ -1,3 +1,3 @@
 拖拽步骤和连线，填写执行器与检测，得到结构化流程 JSON.
 
-节点类型有 step、merge、branch、end、decision。分支的每条出线同时开始；汇合要等全部入线完成。画布坐标 canvas 只负责方块位置，不参与 IO 或 BOM。主界面是 static/js/editor.js。
+节点类型有 step、merge、branch、end、decision。分支的每条出线同时开始；汇合要等全部入线完成。画布坐标 canvas 只负责方块位置，不参与 IO 或 BOM。每张卡片左上角和右侧属性标题显示 #node_id（如 #65），不另存字段，不改节点宽高和连线落点。伺服卡片有「带刹车」，默认不勾。温度检测有加热单元数量（默认 1）和单根功率（默认 600W）。真空的破真空分成无、吸盘自带破真空、单独的破真空阀。主界面是 static/js/editor.js，卡片绘制在 static/js/svg-render.js。
