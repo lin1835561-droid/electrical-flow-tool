@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:668e1d0c8c0498779796813e6acc1b1f82f3ed4530cd175409e3273f75e23fd5",
+  "created_at": "2026-12-18T09:12:35+00:00",
+  "from": "decision.stage-handoff-compact",
+  "id": "rel.decision-stage-handoff-compact-affects-feature-agent-access",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.agent-access",
+  "updated_at": "2026-12-18T09:12:35+00:00"
+}

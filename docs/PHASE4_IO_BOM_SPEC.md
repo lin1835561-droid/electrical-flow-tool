@@ -11,6 +11,8 @@ Schema 仍是 **v1.18**。本文件只说明请购清单怎么从流程图打底
 | `core/parts_api.py` | `POST /api/parts/draft`、`/check`、`/export` |
 | `tools/parts_list.py` | 子命令 `draft`、`check`、`export` |
 | `core/parts_rules.default.json` | 默认可替换规则包。可用环境变量 `ELECTRICAL_PARTS_RULES_PATH` 覆盖 |
+| `core/agent_api.py` | 软件内启动要料、上下文窗口、Agent 主动接入。见 `docs/AGENT_ACCESS.md` |
+| `tools/agent_mcp.py` | 本机 MCP stdio 入口 |
 
 ## 器件库
 
@@ -74,3 +76,5 @@ python -m unittest discover -s tests
 ```
 
 `tests/test_parts_draft.py` 用 `tests/fixtures/flow_54_steps.json` 和 `tests/fixtures/parts_library/`。原始 54 步图能标出 `#14` 的单独破真空待判断。补上 `break_only` 和 PLC 品牌欧姆龙之后，已定 27 行的编码、数量、端子排 40 片且带初估标记，与已定版清单一致；6 行不进电气清单；硬校验 `ok` 为真。
+
+软件内启动和 Agent 接入见 `docs/AGENT_ACCESS.md`。`tests/test_agent_access.py` 覆盖 API 上下文窗口、主动接入当前环节、环节交接，以及 54 步图与另一张流程图。

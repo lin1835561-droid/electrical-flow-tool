@@ -64,3 +64,15 @@
 {"actor":"agent","event":"memory.created","id":"gotcha.flow54-break-only-pending","timestamp":"2026-12-18T08:19:55+00:00"}
 {"actor":"agent","event":"memory.updated","id":"decision.parts-codes-from-library","timestamp":"2026-12-18T08:20:07+00:00"}
 {"actor":"agent","event":"memory.updated","id":"decision.five-step-loop","timestamp":"2026-12-18T08:20:07+00:00"}
+{"actor":"agent","event":"memory.created","id":"feature.agent-access","timestamp":"2026-12-18T09:12:35+00:00"}
+{"actor":"agent","event":"memory.created","id":"decision.local-agent-access","timestamp":"2026-12-18T09:12:35+00:00"}
+{"actor":"agent","event":"relation.created","relation_id":"rel.decision-local-agent-access-affects-feature-agent-access","timestamp":"2026-12-18T09:12:35+00:00"}
+{"actor":"agent","event":"memory.created","id":"decision.stage-handoff-compact","timestamp":"2026-12-18T09:12:35+00:00"}
+{"actor":"agent","event":"relation.created","relation_id":"rel.decision-stage-handoff-compact-affects-feature-agent-access","timestamp":"2026-12-18T09:12:35+00:00"}
+{"actor":"agent","event":"memory.created","id":"gotcha.local-agents-unverified","timestamp":"2026-12-18T09:12:35+00:00"}
+{"actor":"agent","event":"relation.created","relation_id":"rel.gotcha-local-agents-unverified-affects-feature-agent-access","timestamp":"2026-12-18T09:12:35+00:00"}
+{"actor":"agent","event":"memory.updated","id":"feature.agent-access","timestamp":"2026-12-18T09:12:52+00:00"}
+{"actor":"agent","event":"memory.updated","id":"decision.local-agent-access","timestamp":"2026-12-18T09:12:52+00:00"}
+{"actor":"agent","event":"memory.updated","id":"decision.stage-handoff-compact","timestamp":"2026-12-18T09:12:52+00:00"}
+{"actor":"agent","event":"memory.updated","id":"gotcha.local-agents-unverified","timestamp":"2026-12-18T09:12:52+00:00"}
+{"actor":"agent","event":"memory.updated","id":"decision.offline-local","timestamp":"2026-12-18T09:12:52+00:00"}

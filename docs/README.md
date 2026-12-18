@@ -13,6 +13,7 @@
 | `docs/SCHEMA.md` | 数据契约 | **最关键文档**。JSON Schema v1.6 全量定义：project/devices/nodes/flow/alarm_tag/max_retry_count等所有字段语义、向后兼容规则、迁移指南。Agent必须据此推断IO/BOM/PLC逻辑。 |
 | `docs/PHASE4-INTEGRATION.md` | Agent集成指南 | Phase 4选型推理的数据语义说明。逐字段解读executors[]/detections[]/function/io推导/bidirectional DO计数(connected components)/decision重试逻辑/alarm合并规则。Agent直接据此编写选型Prompt。 |
 | `docs/PHASE4_IO_BOM_SPEC.md` | 要料引擎 | 器件库适配器、外置规则包、待判断项、硬校验、HTTP API 与 CLI。 |
+| `docs/AGENT_ACCESS.md` | Agent 接入 | 软件内启动要料、API/MCP、上下文窗口、主动接入、环节规则和交接。 |
 | `docs/TECH_STACK.md` | 技术栈 | Python Flask + SQLite + Vanilla JS + SVG Canvas 的完整技术栈定义。 |
 | `docs/DATABASE.md` | 数据库设计 | SQLite 存储结构，data/*.json文件读写规则。 |
 
@@ -23,7 +24,7 @@
 | `AGENTS.md` | 用户画像 | 电气工程师背景、工作习惯、HMI标签规则、设备参数偏好。 |
 | `WORKBUDDY.md` | 协作协议 | WorkBuddy多Agent编排规范。 |
 | `TASK_DAEMON.md` | Daemon配置 | Task守护进程启动与监听规则。 |
-| `docs/AGENT_ARCHITECTURE.md` | Agent架构 | 多Agent系统整体架构设计。 |
+| `docs/AGENT_ARCHITECTURE.md` | Agent架构 | 多Agent系统整体架构设计。要料接入的落地接口见 `docs/AGENT_ACCESS.md`。 |
 | `docs/task-protocol.md` | 任务协议 | Agent间任务传递的协议格式。 |
 | `.handshake-protocol.md` | 交接协议 | Claude↔WorkBuddy交接时的握手协议。 |
 | `HANDOFF-GIVE-CLAUDE.md` / `HANDOFF-GIVE-CLAUDE-2026-10-12.md` | 交接文档 | WorkBuddy→Claude的任务交接记录（含T014-T021落地细节）。 |
@@ -51,6 +52,7 @@
 **如果我要做：** | **应该读哪个文件？**
 ---|---
 "帮我分析这个流程图的器件需求" | `docs/SCHEMA.md` + `docs/PHASE4-INTEGRATION.md` + `data/nodes.json`
+"怎么启动要料并让 Agent 接入" | `docs/AGENT_ACCESS.md`
 "怎么统计DI/DO数量" | `PHASE4-INTEGRATION.md` §3.1 + §3.3（同一台设备只算一次）+ §3.6（勾选加总）
 "max_retry_count怎么生成PLC代码" | `PHASE4-INTEGRATION.md` §3.4
 "alarm_tag怎么合并报警" | `PHASE4-INTEGRATION.md` §3.5

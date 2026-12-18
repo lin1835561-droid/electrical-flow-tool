@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:d79460a97d488cdbbee60aa675116b6cbf55b3050ca754082853040c4bd8e1ef",
+  "created_at": "2026-12-18T09:12:35+00:00",
+  "from": "gotcha.local-agents-unverified",
+  "id": "rel.gotcha-local-agents-unverified-affects-feature-agent-access",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.agent-access",
+  "updated_at": "2026-12-18T09:12:35+00:00"
+}

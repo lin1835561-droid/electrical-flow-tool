@@ -136,7 +136,7 @@ class IoConfigRoundTripTest(unittest.TestCase):
 
 class BagMachineReadableTest(unittest.TestCase):
     def test_twenty_three_nodes_and_legacy_servo_unchanged(self):
-        path = ROOT / "data" / "nodes.json"
+        path = ROOT / "tests" / "fixtures" / "bag_machine_23.json"
         raw = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(len(raw), 23)
 
@@ -161,7 +161,7 @@ class BagMachineReadableTest(unittest.TestCase):
         )
         self.assertEqual(SCHEMA_VERSION, "1.18")
         self.assertIsNone(executor.get("motion"))
-        raw_text = (ROOT / "data" / "nodes.json").read_text(encoding="utf-8")
+        raw_text = (ROOT / "tests" / "fixtures" / "bag_machine_23.json").read_text(encoding="utf-8")
         self.assertNotIn("duration_ms", raw_text)
         self.assertNotIn("motion", raw_text)
         self.assertTrue(all(node["flow"].get("duration_ms") is None for node in normalized))

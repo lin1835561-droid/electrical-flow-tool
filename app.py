@@ -7,6 +7,7 @@
     /api/devices   器件库 CRUD（见 core/device_api.py）
     /api/import    工程文件整体导入（见 core/transfer_api.py）
     /api/parts     要料打底、硬校验、CSV 导出（见 core/parts_api.py）
+    /api/agent     要料会话、上下文窗口、Agent 接入（见 core/agent_api.py）
 """
 
 from flask import Flask, jsonify, render_template, request
@@ -15,6 +16,7 @@ import config
 from core.data_store import assemble_project, merge_project_fields
 from core.device_api import device_bp
 from core.node_api import node_bp
+from core.agent_api import agent_bp
 from core.parts_api import parts_bp
 from core.transfer_api import transfer_bp
 from core.type_api import type_bp
@@ -29,6 +31,7 @@ app.register_blueprint(device_bp)
 app.register_blueprint(transfer_bp)
 app.register_blueprint(type_bp)
 app.register_blueprint(parts_bp)
+app.register_blueprint(agent_bp)
 
 
 # TODO: 端点变多后按模块拆成 Blueprint（如 editor/api.py）
