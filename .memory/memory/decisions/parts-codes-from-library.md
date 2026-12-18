@@ -1,0 +1,1 @@
+打底脚本不写死物料编码。规则包只放型号关键字和默认偏好，运行时到当前加载的器件库里查找。库路径和规则包可用 ELECTRICAL_PARTS_LIB_DIR、ELECTRICAL_PARTS_RULES_PATH 或请求参数覆盖。

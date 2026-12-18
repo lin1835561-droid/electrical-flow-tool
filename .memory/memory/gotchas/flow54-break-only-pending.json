@@ -1,0 +1,20 @@
+{
+  "anchors": [
+    "core/parts_draft.py",
+    "tests/fixtures/flow_54_steps.json"
+  ],
+  "body_path": "memory/gotchas/flow54-break-only-pending.md",
+  "content_hash": "sha256:0ae334023e24959a496d626be93135571e1e82d3a74f3acb26d0e3ffe4225b79",
+  "created_at": "2026-12-18T08:19:55+00:00",
+  "evidence": [],
+  "id": "gotcha.flow54-break-only-pending",
+  "source": {
+    "kind": "agent",
+    "task": "实现要料打底与硬校验"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "54 步图通大气阀要先确认破真空",
+  "type": "gotcha",
+  "updated_at": "2026-12-18T08:19:55+00:00"
+}

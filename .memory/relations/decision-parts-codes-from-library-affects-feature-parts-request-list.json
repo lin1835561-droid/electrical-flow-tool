@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:a0fde9278b73f66d223d8f1fb25effbc7efb8c49784f8a58fd6e4deed4e9ef46",
+  "created_at": "2026-12-18T08:19:55+00:00",
+  "from": "decision.parts-codes-from-library",
+  "id": "rel.decision-parts-codes-from-library-affects-feature-parts-request-list",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.parts-request-list",
+  "updated_at": "2026-12-18T08:19:55+00:00"
+}
