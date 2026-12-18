@@ -1,10 +1,13 @@
 {
   "anchors": [
-    "docs/PHASE4-INTEGRATION.md",
-    "docs/SCHEMA.md"
+    "core/parts_draft.py",
+    "core/parts_check.py",
+    "core/parts_rules.default.json",
+    "docs/PHASE4_IO_BOM_SPEC.md",
+    "tools/parts_list.py"
   ],
   "body_path": "memory/features/parts-request-list.md",
-  "content_hash": "sha256:e25ca312285127af923a9d0c1e099749f29c7b3961642339980b92e1a2edc691",
+  "content_hash": "sha256:0d7d4c5b08f1d4c0dd1c393ccec4fa26ccf598a17111e0b4dcf3bcdec5277f2f",
   "created_at": "2026-10-15T08:10:22+00:00",
   "evidence": [],
   "id": "feature.parts-request-list",
@@ -12,10 +15,10 @@
     "kind": "agent",
     "task": "initial product graph"
   },
-  "stage": "idea",
+  "stage": "building",
   "status": "active",
   "tags": [],
   "title": "请购清单",
   "type": "feature",
-  "updated_at": "2026-12-18T07:48:02+00:00"
+  "updated_at": "2026-12-18T08:19:55+00:00"
 }

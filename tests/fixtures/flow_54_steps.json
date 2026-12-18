@@ -1,0 +1,4031 @@
+[
+  {
+    "node_id": 1,
+    "name": "HMI启动",
+    "type": "step",
+    "function": "operator_action",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 19,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 19,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 200,
+      "y": -60
+    }
+  },
+  {
+    "node_id": 3,
+    "name": "系统回原",
+    "type": "step",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 7,
+      "on_fail_action": "ignore",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 7,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "只做回原点部分表示，无实际清单程序意义",
+    "canvas": {
+      "x": 460,
+      "y": 140
+    }
+  },
+  {
+    "node_id": 4,
+    "name": "加热棒温度到达",
+    "type": "step",
+    "function": "status_feedback",
+    "executors": [],
+    "detections": [
+      {
+        "device_id": "",
+        "type": "温度",
+        "part_model": "",
+        "signal_alias": "温度检测信号",
+        "signal_type": "DI常闭",
+        "measured_object": "加热棒",
+        "photo_method": "",
+        "detect_distance": "",
+        "sensor_size": "",
+        "pressure_sign": "",
+        "pressure_form": "",
+        "range_text": "",
+        "temp_sensor_kind": "K",
+        "sensor_count": "",
+        "weigh_readout": "",
+        "level_method": "",
+        "pulses_per_rev": ""
+      }
+    ],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "温度",
+      "part_model": "",
+      "signal_alias": "温度检测信号",
+      "signal_type": "DI常闭",
+      "measured_object": "加热棒",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "K",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 5,
+      "on_fail_action": "ignore",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 5,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": -40,
+      "y": 260
+    }
+  },
+  {
+    "node_id": 5,
+    "name": "汇合1",
+    "type": "merge",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 62,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": "and"
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 62,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 200,
+      "y": 280
+    }
+  },
+  {
+    "node_id": 6,
+    "name": "气压满足",
+    "type": "step",
+    "function": "status_feedback",
+    "executors": [],
+    "detections": [
+      {
+        "device_id": "",
+        "type": "压力",
+        "part_model": "",
+        "signal_alias": "主气压满足",
+        "signal_type": "DI常开",
+        "measured_object": "主气压",
+        "photo_method": "",
+        "detect_distance": "",
+        "sensor_size": "",
+        "pressure_sign": "正压",
+        "pressure_form": "开关",
+        "range_text": "",
+        "temp_sensor_kind": "",
+        "sensor_count": "",
+        "weigh_readout": "",
+        "level_method": "",
+        "pulses_per_rev": ""
+      }
+    ],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "压力",
+      "part_model": "",
+      "signal_alias": "主气压满足",
+      "signal_type": "DI常开",
+      "measured_object": "主气压",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "正压",
+      "pressure_form": "开关",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 5,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 5,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": -40,
+      "y": 340
+    }
+  },
+  {
+    "node_id": 7,
+    "name": "分支1",
+    "type": "branch",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": null,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 8,
+        "action_type": "parallel"
+      },
+      {
+        "condition": "",
+        "target_node": 18,
+        "action_type": "parallel"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 660,
+      "y": 140
+    }
+  },
+  {
+    "node_id": 8,
+    "name": "袋库回原",
+    "type": "step",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 10,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 10,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "只做回原点部分表示，无实际清单程序意义",
+    "canvas": {
+      "x": 840,
+      "y": -80
+    }
+  },
+  {
+    "node_id": 9,
+    "name": "袋库伺服回原点",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "servo",
+        "model": "汇川伺服SV630AS2R8I",
+        "device_name": "",
+        "parameters": {},
+        "control_mode": "脉冲控制",
+        "io_config": {
+          "control_bus": "pulse",
+          "di_home": true,
+          "di_limit_pos": true,
+          "di_limit_neg": true,
+          "di_alarm": true,
+          "do_pulse": true,
+          "do_direction": true,
+          "do_alarm_reset": true,
+          "hs_di_1": false,
+          "hs_di_2": false,
+          "do_extend": false,
+          "do_retract": false
+        }
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "servo",
+      "model": "汇川伺服SV630AS2R8I",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": "脉冲控制",
+      "io_config": {
+        "control_bus": "pulse",
+        "di_home": true,
+        "di_limit_pos": true,
+        "di_limit_neg": true,
+        "di_alarm": true,
+        "do_pulse": true,
+        "do_direction": true,
+        "do_alarm_reset": true,
+        "hs_di_1": false,
+        "hs_di_2": false,
+        "do_extend": false,
+        "do_retract": false
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 17,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": 65,
+      "action_direction": "home",
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 17,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 1260,
+      "y": -240
+    }
+  },
+  {
+    "node_id": 10,
+    "name": "分支2",
+    "type": "branch",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": null,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 9,
+        "action_type": "parallel"
+      },
+      {
+        "condition": "",
+        "target_node": 12,
+        "action_type": "parallel"
+      },
+      {
+        "condition": "",
+        "target_node": 13,
+        "action_type": "parallel"
+      },
+      {
+        "condition": "",
+        "target_node": 14,
+        "action_type": "parallel"
+      },
+      {
+        "condition": "",
+        "target_node": 16,
+        "action_type": "parallel"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 1060,
+      "y": -80
+    }
+  },
+  {
+    "node_id": 12,
+    "name": "取袋气缸上升到位",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "cylinder",
+        "model": "亚德客三轴气缸TCL32×100-S",
+        "device_name": "",
+        "parameters": {},
+        "control_mode": "单电控",
+        "spec": {
+          "end_a_name": "取袋下降",
+          "end_b_name": "取袋上升"
+        }
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "cylinder",
+      "model": "亚德客三轴气缸TCL32×100-S",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": "单电控",
+      "spec": {
+        "end_a_name": "取袋下降",
+        "end_b_name": "取袋上升"
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 17,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": 67,
+      "action_direction": "reverse",
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 17,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 1260,
+      "y": -120
+    }
+  },
+  {
+    "node_id": 13,
+    "name": "取袋吸盘复位",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "vacuum",
+        "model": "",
+        "device_name": "",
+        "parameters": {},
+        "control_mode": ""
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "vacuum",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 17,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": 69,
+      "action_direction": "reverse",
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 17,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 1260,
+      "y": 0
+    }
+  },
+  {
+    "node_id": 14,
+    "name": "取袋吸盘通大气",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "vacuum",
+        "model": "",
+        "device_name": "通大气阀",
+        "parameters": {},
+        "control_mode": "",
+        "spec": {
+          "vacuum_break": true
+        }
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "vacuum",
+      "model": "",
+      "device_name": "通大气阀",
+      "parameters": {},
+      "control_mode": "",
+      "spec": {
+        "vacuum_break": true
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 15,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": 500,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 15,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 1260,
+      "y": 80
+    }
+  },
+  {
+    "node_id": 15,
+    "name": "取袋吸盘通大气复位",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "vacuum",
+        "model": "",
+        "device_name": "",
+        "parameters": {},
+        "control_mode": "",
+        "spec": {
+          "vacuum_break": true
+        }
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "vacuum",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": "",
+      "spec": {
+        "vacuum_break": true
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 17,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": 14,
+      "action_direction": "reverse",
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 17,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 1460,
+      "y": 80
+    }
+  },
+  {
+    "node_id": 16,
+    "name": "移袋气缸缩回到位",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "cylinder",
+        "model": "SAU32×570-S",
+        "device_name": "",
+        "parameters": {},
+        "control_mode": "单电控",
+        "spec": {
+          "end_a_name": "伸出",
+          "end_b_name": "缩回"
+        }
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "cylinder",
+      "model": "SAU32×570-S",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": "单电控",
+      "spec": {
+        "end_a_name": "伸出",
+        "end_b_name": "缩回"
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 17,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": 75,
+      "action_direction": "reverse",
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 17,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 1260,
+      "y": 160
+    }
+  },
+  {
+    "node_id": 17,
+    "name": "袋库机构回原完成",
+    "type": "merge",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 60,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": "and"
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 60,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 1720,
+      "y": -60
+    }
+  },
+  {
+    "node_id": 18,
+    "name": "送袋伺服回原",
+    "type": "step",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 20,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 20,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 840,
+      "y": 500
+    }
+  },
+  {
+    "node_id": 19,
+    "name": "系统是否回原完成过",
+    "type": "decision",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 5,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": 3,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 3,
+        "action_type": "on_fail"
+      },
+      {
+        "condition": "",
+        "target_node": 5,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 200,
+      "y": 60
+    }
+  },
+  {
+    "node_id": 20,
+    "name": "送袋伺服皮带运作",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "servo",
+        "model": "汇川伺服SV630AS5R5I",
+        "device_name": "",
+        "parameters": {},
+        "control_mode": "脉冲控制",
+        "io_config": {
+          "control_bus": "pulse",
+          "di_home": false,
+          "di_limit_pos": false,
+          "di_limit_neg": false,
+          "di_alarm": true,
+          "do_pulse": true,
+          "do_direction": true,
+          "do_alarm_reset": true,
+          "hs_di_1": false,
+          "hs_di_2": false,
+          "do_extend": false,
+          "do_retract": false
+        }
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "servo",
+      "model": "汇川伺服SV630AS5R5I",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": "脉冲控制",
+      "io_config": {
+        "control_bus": "pulse",
+        "di_home": false,
+        "di_limit_pos": false,
+        "di_limit_neg": false,
+        "di_alarm": true,
+        "do_pulse": true,
+        "do_direction": true,
+        "do_alarm_reset": true,
+        "hs_di_1": false,
+        "hs_di_2": false,
+        "do_extend": false,
+        "do_retract": false
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 21,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": 3000,
+      "related_action_id": 84,
+      "action_direction": "same",
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 21,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 1120,
+      "y": 460
+    }
+  },
+  {
+    "node_id": 21,
+    "name": "送袋伺服运作停止",
+    "type": "step",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 30,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 30,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 1400,
+      "y": 420
+    }
+  },
+  {
+    "node_id": 28,
+    "name": "送袋伺服输送带减速点检测无信号",
+    "type": "step",
+    "function": "status_feedback",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 30,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": 85,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 30,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 1260,
+      "y": 740
+    }
+  },
+  {
+    "node_id": 29,
+    "name": "送袋伺服输送带袋子到位检测无信号",
+    "type": "step",
+    "function": "status_feedback",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 30,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": 87,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 30,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 1480,
+      "y": 740
+    }
+  },
+  {
+    "node_id": 30,
+    "name": "汇合4",
+    "type": "merge",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 31,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": "and"
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 31,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 1400,
+      "y": 560
+    }
+  },
+  {
+    "node_id": 31,
+    "name": "送袋伺服输送机构回原完成",
+    "type": "step",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 60,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 60,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 1920,
+      "y": 560
+    }
+  },
+  {
+    "node_id": 60,
+    "name": "汇合8",
+    "type": "merge",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 61,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": "and"
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 61,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 2220,
+      "y": 300
+    }
+  },
+  {
+    "node_id": 61,
+    "name": "系统回原完成",
+    "type": "step",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 19,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 19,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 2500,
+      "y": 300
+    }
+  },
+  {
+    "node_id": 62,
+    "name": "系统启动状态",
+    "type": "step",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 63,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 63,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 200,
+      "y": 420
+    }
+  },
+  {
+    "node_id": 63,
+    "name": "袋库袋子检测到",
+    "type": "step",
+    "function": "status_feedback",
+    "executors": [],
+    "detections": [
+      {
+        "device_id": "",
+        "type": "光电传感器",
+        "part_model": "",
+        "signal_alias": "袋库袋子检测",
+        "signal_type": "DI常开",
+        "measured_object": "堆叠后的真空透明袋",
+        "photo_method": "漫反射",
+        "detect_distance": "300",
+        "sensor_size": "",
+        "pressure_sign": "",
+        "pressure_form": "",
+        "range_text": "",
+        "temp_sensor_kind": "",
+        "sensor_count": "",
+        "weigh_readout": "",
+        "level_method": "",
+        "pulses_per_rev": ""
+      }
+    ],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "光电传感器",
+      "part_model": "",
+      "signal_alias": "袋库袋子检测",
+      "signal_type": "DI常开",
+      "measured_object": "堆叠后的真空透明袋",
+      "photo_method": "漫反射",
+      "detect_distance": "300",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 65,
+      "on_fail_action": "alarm_pause",
+      "on_fail_next_step": 64,
+      "timeout_ms": 5000,
+      "duration_ms": 200,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 64,
+        "action_type": "on_fail"
+      },
+      {
+        "condition": "",
+        "target_node": 65,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 200,
+      "y": 540
+    }
+  },
+  {
+    "node_id": 64,
+    "name": "请求放袋子",
+    "type": "step",
+    "function": "alarm_notice",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": null,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "请求放袋子",
+      "join_mode": null
+    },
+    "outcomes": [],
+    "notes": "",
+    "canvas": {
+      "x": 420,
+      "y": 540
+    }
+  },
+  {
+    "node_id": 65,
+    "name": "袋库伺服上升",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "servo",
+        "model": "汇川伺服SV630AS2R8I",
+        "device_name": "袋库伺服",
+        "parameters": {},
+        "control_mode": "脉冲控制",
+        "io_config": {
+          "control_bus": "pulse",
+          "di_home": true,
+          "di_limit_pos": true,
+          "di_limit_neg": true,
+          "di_alarm": true,
+          "do_pulse": true,
+          "do_direction": true,
+          "do_alarm_reset": true,
+          "hs_di_1": false,
+          "hs_di_2": false,
+          "do_extend": false,
+          "do_retract": false
+        }
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "servo",
+      "model": "汇川伺服SV630AS2R8I",
+      "device_name": "袋库伺服",
+      "parameters": {},
+      "control_mode": "脉冲控制",
+      "io_config": {
+        "control_bus": "pulse",
+        "di_home": true,
+        "di_limit_pos": true,
+        "di_limit_neg": true,
+        "di_alarm": true,
+        "do_pulse": true,
+        "do_direction": true,
+        "do_alarm_reset": true,
+        "hs_di_1": false,
+        "hs_di_2": false,
+        "do_extend": false,
+        "do_retract": false
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 66,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 66,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 200,
+      "y": 640
+    }
+  },
+  {
+    "node_id": 66,
+    "name": "袋子上升检测到",
+    "type": "step",
+    "function": "status_feedback",
+    "executors": [],
+    "detections": [
+      {
+        "device_id": "",
+        "type": "光电传感器",
+        "part_model": "",
+        "signal_alias": "袋子上升检测到",
+        "signal_type": "DI常开",
+        "measured_object": "堆叠的真空透明袋",
+        "photo_method": "漫反射",
+        "detect_distance": "30",
+        "sensor_size": "",
+        "pressure_sign": "",
+        "pressure_form": "",
+        "range_text": "",
+        "temp_sensor_kind": "",
+        "sensor_count": "",
+        "weigh_readout": "",
+        "level_method": "",
+        "pulses_per_rev": ""
+      }
+    ],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "光电传感器",
+      "part_model": "",
+      "signal_alias": "袋子上升检测到",
+      "signal_type": "DI常开",
+      "measured_object": "堆叠的真空透明袋",
+      "photo_method": "漫反射",
+      "detect_distance": "30",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 90,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 90,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 200,
+      "y": 740
+    }
+  },
+  {
+    "node_id": 67,
+    "name": "取袋下降到位",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "cylinder",
+        "model": "亚德客三轴气缸TCL32×100-S",
+        "device_name": "取袋下降气缸",
+        "parameters": {},
+        "control_mode": "单电控",
+        "spec": {
+          "end_a_name": "取袋下降",
+          "end_b_name": "取袋上升"
+        }
+      }
+    ],
+    "detections": [
+      {
+        "device_id": "",
+        "type": "磁性开关",
+        "part_model": "",
+        "signal_alias": "取袋下降气缸取袋上升到位",
+        "signal_type": "DI常开",
+        "measured_object": "",
+        "photo_method": "",
+        "detect_distance": "",
+        "sensor_size": "",
+        "pressure_sign": "",
+        "pressure_form": "",
+        "range_text": "",
+        "temp_sensor_kind": "",
+        "sensor_count": "",
+        "weigh_readout": "",
+        "level_method": "",
+        "pulses_per_rev": "",
+        "cylinder_end": "retract"
+      },
+      {
+        "device_id": "",
+        "type": "磁性开关",
+        "part_model": "",
+        "signal_alias": "取袋下降气缸取袋下降到位",
+        "signal_type": "DI常开",
+        "measured_object": "",
+        "photo_method": "",
+        "detect_distance": "",
+        "sensor_size": "",
+        "pressure_sign": "",
+        "pressure_form": "",
+        "range_text": "",
+        "temp_sensor_kind": "",
+        "sensor_count": "",
+        "weigh_readout": "",
+        "level_method": "",
+        "pulses_per_rev": "",
+        "cylinder_end": "extend"
+      }
+    ],
+    "executor": {
+      "device_id": "",
+      "type": "cylinder",
+      "model": "亚德客三轴气缸TCL32×100-S",
+      "device_name": "取袋下降气缸",
+      "parameters": {},
+      "control_mode": "单电控",
+      "spec": {
+        "end_a_name": "取袋下降",
+        "end_b_name": "取袋上升"
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "磁性开关",
+      "part_model": "",
+      "signal_alias": "取袋下降气缸取袋上升到位",
+      "signal_type": "DI常开",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": "",
+      "cylinder_end": "retract"
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 69,
+      "on_fail_action": "alarm_pause",
+      "on_fail_next_step": 68,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 68,
+        "action_type": "on_fail"
+      },
+      {
+        "condition": "",
+        "target_node": 69,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 200,
+      "y": 860
+    }
+  },
+  {
+    "node_id": 68,
+    "name": "取袋下降到位检测出错",
+    "type": "step",
+    "function": "alarm_notice",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": null,
+      "on_fail_action": "alarm_pause",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "取袋下降到位检测出错",
+      "join_mode": null
+    },
+    "outcomes": [],
+    "notes": "",
+    "canvas": {
+      "x": 420,
+      "y": 860
+    }
+  },
+  {
+    "node_id": 69,
+    "name": "取袋吸盘动作",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "vacuum",
+        "model": "",
+        "device_name": "取袋吸盘",
+        "parameters": {},
+        "control_mode": ""
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "vacuum",
+      "model": "",
+      "device_name": "取袋吸盘",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 70,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": 1000,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 70,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 200,
+      "y": 980
+    }
+  },
+  {
+    "node_id": 70,
+    "name": "取袋上升到位",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "cylinder",
+        "model": "亚德客三轴气缸TCL32×100-S",
+        "device_name": "",
+        "parameters": {},
+        "control_mode": "单电控",
+        "spec": {
+          "end_a_name": "取袋下降",
+          "end_b_name": "取袋上升"
+        }
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "cylinder",
+      "model": "亚德客三轴气缸TCL32×100-S",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": "单电控",
+      "spec": {
+        "end_a_name": "取袋下降",
+        "end_b_name": "取袋上升"
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 72,
+      "on_fail_action": "alarm_pause",
+      "on_fail_next_step": 71,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": 67,
+      "action_direction": "reverse",
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 71,
+        "action_type": "on_fail"
+      },
+      {
+        "condition": "",
+        "target_node": 72,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 200,
+      "y": 1100
+    }
+  },
+  {
+    "node_id": 71,
+    "name": "取袋上升到位检测出错",
+    "type": "step",
+    "function": "alarm_notice",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": null,
+      "on_fail_action": "alarm_pause",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "取袋上升到位检测出错",
+      "join_mode": null
+    },
+    "outcomes": [],
+    "notes": "",
+    "canvas": {
+      "x": 420,
+      "y": 1100
+    }
+  },
+  {
+    "node_id": 72,
+    "name": "取袋吸盘气压是否满足",
+    "type": "decision",
+    "function": "status_feedback",
+    "executors": [],
+    "detections": [
+      {
+        "device_id": "",
+        "type": "压力",
+        "part_model": "",
+        "signal_alias": "取袋吸盘气压",
+        "signal_type": "DI常开",
+        "measured_object": "",
+        "photo_method": "",
+        "detect_distance": "",
+        "sensor_size": "",
+        "pressure_sign": "负压",
+        "pressure_form": "开关",
+        "range_text": "",
+        "temp_sensor_kind": "",
+        "sensor_count": "",
+        "weigh_readout": "",
+        "level_method": "",
+        "pulses_per_rev": ""
+      }
+    ],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "压力",
+      "part_model": "",
+      "signal_alias": "取袋吸盘气压",
+      "signal_type": "DI常开",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "负压",
+      "pressure_form": "开关",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 75,
+      "on_fail_action": "ignore",
+      "on_fail_next_step": 73,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 73,
+        "action_type": "on_fail"
+      },
+      {
+        "condition": "",
+        "target_node": 75,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 200,
+      "y": 1200
+    }
+  },
+  {
+    "node_id": 73,
+    "name": "取袋气压不满足次数",
+    "type": "decision",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 74,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": 63,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": 3,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 63,
+        "action_type": "on_fail"
+      },
+      {
+        "condition": "",
+        "target_node": 74,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 420,
+      "y": 1200
+    }
+  },
+  {
+    "node_id": 74,
+    "name": "取袋气压无法满足",
+    "type": "step",
+    "function": "alarm_notice",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": null,
+      "on_fail_action": "alarm_pause",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "取袋气压无法满足",
+      "join_mode": null
+    },
+    "outcomes": [],
+    "notes": "",
+    "canvas": {
+      "x": 560,
+      "y": 1280
+    }
+  },
+  {
+    "node_id": 75,
+    "name": "移袋气缸伸出到位",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "cylinder",
+        "model": "SAU32×570-S",
+        "device_name": "移袋气缸",
+        "parameters": {},
+        "control_mode": "单电控",
+        "spec": {
+          "end_a_name": "伸出",
+          "end_b_name": "缩回"
+        }
+      }
+    ],
+    "detections": [
+      {
+        "device_id": "",
+        "type": "磁性开关",
+        "part_model": "",
+        "signal_alias": "移袋气缸伸出到位",
+        "signal_type": "DI常开",
+        "measured_object": "",
+        "photo_method": "",
+        "detect_distance": "",
+        "sensor_size": "",
+        "pressure_sign": "",
+        "pressure_form": "",
+        "range_text": "",
+        "temp_sensor_kind": "",
+        "sensor_count": "",
+        "weigh_readout": "",
+        "level_method": "",
+        "pulses_per_rev": "",
+        "cylinder_end": "extend"
+      },
+      {
+        "device_id": "",
+        "type": "磁性开关",
+        "part_model": "",
+        "signal_alias": "移袋气缸缩回到位",
+        "signal_type": "DI常开",
+        "measured_object": "",
+        "photo_method": "",
+        "detect_distance": "",
+        "sensor_size": "",
+        "pressure_sign": "",
+        "pressure_form": "",
+        "range_text": "",
+        "temp_sensor_kind": "",
+        "sensor_count": "",
+        "weigh_readout": "",
+        "level_method": "",
+        "pulses_per_rev": "",
+        "cylinder_end": "retract"
+      }
+    ],
+    "executor": {
+      "device_id": "",
+      "type": "cylinder",
+      "model": "SAU32×570-S",
+      "device_name": "移袋气缸",
+      "parameters": {},
+      "control_mode": "单电控",
+      "spec": {
+        "end_a_name": "伸出",
+        "end_b_name": "缩回"
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "磁性开关",
+      "part_model": "",
+      "signal_alias": "移袋气缸伸出到位",
+      "signal_type": "DI常开",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": "",
+      "cylinder_end": "extend"
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 77,
+      "on_fail_action": "alarm_pause",
+      "on_fail_next_step": 76,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 76,
+        "action_type": "on_fail"
+      },
+      {
+        "condition": "",
+        "target_node": 77,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 180,
+      "y": 1340
+    }
+  },
+  {
+    "node_id": 76,
+    "name": "移袋气缸伸出到位检测出错",
+    "type": "step",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": null,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [],
+    "notes": "",
+    "canvas": {
+      "x": 400,
+      "y": 1340
+    }
+  },
+  {
+    "node_id": 77,
+    "name": "取袋气缸再次下降到位",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "cylinder",
+        "model": "亚德客三轴气缸TCL32×100-S",
+        "device_name": "",
+        "parameters": {},
+        "control_mode": "单电控",
+        "spec": {
+          "end_a_name": "取袋下降",
+          "end_b_name": "取袋上升"
+        }
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "cylinder",
+      "model": "亚德客三轴气缸TCL32×100-S",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": "单电控",
+      "spec": {
+        "end_a_name": "取袋下降",
+        "end_b_name": "取袋上升"
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 79,
+      "on_fail_action": "alarm_pause",
+      "on_fail_next_step": 78,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": 67,
+      "action_direction": "same",
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 78,
+        "action_type": "on_fail"
+      },
+      {
+        "condition": "",
+        "target_node": 79,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 180,
+      "y": 1460
+    }
+  },
+  {
+    "node_id": 78,
+    "name": "取袋下降到位检测出错",
+    "type": "step",
+    "function": "alarm_notice",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": null,
+      "on_fail_action": "alarm_pause",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "取袋下降到位检测出错",
+      "join_mode": null
+    },
+    "outcomes": [],
+    "notes": "",
+    "canvas": {
+      "x": 400,
+      "y": 1460
+    }
+  },
+  {
+    "node_id": 79,
+    "name": "取袋吸盘松开袋子",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "vacuum",
+        "model": "",
+        "device_name": "",
+        "parameters": {},
+        "control_mode": ""
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "vacuum",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 80,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": 69,
+      "action_direction": "reverse",
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 80,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 180,
+      "y": 1580
+    }
+  },
+  {
+    "node_id": 80,
+    "name": "取袋吸盘通大气",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "vacuum",
+        "model": "",
+        "device_name": "",
+        "parameters": {},
+        "control_mode": "",
+        "spec": {
+          "vacuum_break": true
+        }
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "vacuum",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": "",
+      "spec": {
+        "vacuum_break": true
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 81,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": 500,
+      "related_action_id": 14,
+      "action_direction": "same",
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 81,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 180,
+      "y": 1680
+    }
+  },
+  {
+    "node_id": 81,
+    "name": "分支8",
+    "type": "branch",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": null,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 82,
+        "action_type": "parallel"
+      },
+      {
+        "condition": "",
+        "target_node": 84,
+        "action_type": "parallel"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 180,
+      "y": 1780
+    }
+  },
+  {
+    "node_id": 82,
+    "name": "取袋上升到位",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "cylinder",
+        "model": "亚德客三轴气缸TCL32×100-S",
+        "device_name": "",
+        "parameters": {},
+        "control_mode": "单电控",
+        "spec": {
+          "end_a_name": "取袋下降",
+          "end_b_name": "取袋上升"
+        }
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "cylinder",
+      "model": "亚德客三轴气缸TCL32×100-S",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": "单电控",
+      "spec": {
+        "end_a_name": "取袋下降",
+        "end_b_name": "取袋上升"
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 83,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": 67,
+      "action_direction": "reverse",
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 83,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 20,
+      "y": 1900
+    }
+  },
+  {
+    "node_id": 83,
+    "name": "移袋气缩回到位",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "cylinder",
+        "model": "SAU32×570-S",
+        "device_name": "",
+        "parameters": {},
+        "control_mode": "单电控",
+        "spec": {
+          "end_a_name": "伸出",
+          "end_b_name": "缩回"
+        }
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "cylinder",
+      "model": "SAU32×570-S",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": "单电控",
+      "spec": {
+        "end_a_name": "伸出",
+        "end_b_name": "缩回"
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 90,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": 75,
+      "action_direction": "reverse",
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 90,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 20,
+      "y": 2000
+    }
+  },
+  {
+    "node_id": 84,
+    "name": "送袋伺服高速运转",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "servo",
+        "model": "汇川伺服SV630AS5R5I",
+        "device_name": "送袋伺服",
+        "parameters": {},
+        "control_mode": "脉冲控制",
+        "io_config": {
+          "control_bus": "pulse",
+          "di_home": false,
+          "di_limit_pos": false,
+          "di_limit_neg": false,
+          "di_alarm": true,
+          "do_pulse": true,
+          "do_direction": true,
+          "do_alarm_reset": true,
+          "hs_di_1": false,
+          "hs_di_2": false,
+          "do_extend": false,
+          "do_retract": false
+        },
+        "motion": {
+          "mode": "velocity",
+          "target": null,
+          "unit": "",
+          "position_ref": null,
+          "speed": 400,
+          "confirm_detection": null,
+          "stop_detection": null
+        }
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "servo",
+      "model": "汇川伺服SV630AS5R5I",
+      "device_name": "送袋伺服",
+      "parameters": {},
+      "control_mode": "脉冲控制",
+      "io_config": {
+        "control_bus": "pulse",
+        "di_home": false,
+        "di_limit_pos": false,
+        "di_limit_neg": false,
+        "di_alarm": true,
+        "do_pulse": true,
+        "do_direction": true,
+        "do_alarm_reset": true,
+        "hs_di_1": false,
+        "hs_di_2": false,
+        "do_extend": false,
+        "do_retract": false
+      },
+      "motion": {
+        "mode": "velocity",
+        "target": null,
+        "unit": "",
+        "position_ref": null,
+        "speed": 400,
+        "confirm_detection": null,
+        "stop_detection": null
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 85,
+      "on_fail_action": "ignore",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 85,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 260,
+      "y": 1900
+    }
+  },
+  {
+    "node_id": 85,
+    "name": "袋子减速光电",
+    "type": "step",
+    "function": "status_feedback",
+    "executors": [],
+    "detections": [
+      {
+        "device_id": "",
+        "type": "光电传感器",
+        "part_model": "",
+        "signal_alias": "袋子减速光电",
+        "signal_type": "DI常开",
+        "measured_object": "",
+        "photo_method": "漫反射",
+        "detect_distance": "10",
+        "sensor_size": "",
+        "pressure_sign": "",
+        "pressure_form": "",
+        "range_text": "",
+        "temp_sensor_kind": "",
+        "sensor_count": "",
+        "weigh_readout": "",
+        "level_method": "",
+        "pulses_per_rev": ""
+      }
+    ],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "光电传感器",
+      "part_model": "",
+      "signal_alias": "袋子减速光电",
+      "signal_type": "DI常开",
+      "measured_object": "",
+      "photo_method": "漫反射",
+      "detect_distance": "10",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 86,
+      "on_fail_action": "alarm_pause",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 86,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 260,
+      "y": 2000
+    }
+  },
+  {
+    "node_id": 86,
+    "name": "送袋伺服低速运转",
+    "type": "step",
+    "function": "actuator_output",
+    "executors": [
+      {
+        "device_id": "",
+        "type": "servo",
+        "model": "汇川伺服SV630AS5R5I",
+        "device_name": "",
+        "parameters": {},
+        "control_mode": "脉冲控制",
+        "io_config": {
+          "control_bus": "pulse",
+          "di_home": false,
+          "di_limit_pos": false,
+          "di_limit_neg": false,
+          "di_alarm": true,
+          "do_pulse": true,
+          "do_direction": true,
+          "do_alarm_reset": true,
+          "hs_di_1": false,
+          "hs_di_2": false,
+          "do_extend": false,
+          "do_retract": false
+        },
+        "motion": {
+          "mode": "velocity",
+          "target": null,
+          "unit": "",
+          "position_ref": null,
+          "speed": 100,
+          "confirm_detection": null,
+          "stop_detection": null
+        }
+      }
+    ],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "servo",
+      "model": "汇川伺服SV630AS5R5I",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": "脉冲控制",
+      "io_config": {
+        "control_bus": "pulse",
+        "di_home": false,
+        "di_limit_pos": false,
+        "di_limit_neg": false,
+        "di_alarm": true,
+        "do_pulse": true,
+        "do_direction": true,
+        "do_alarm_reset": true,
+        "hs_di_1": false,
+        "hs_di_2": false,
+        "do_extend": false,
+        "do_retract": false
+      },
+      "motion": {
+        "mode": "velocity",
+        "target": null,
+        "unit": "",
+        "position_ref": null,
+        "speed": 100,
+        "confirm_detection": null,
+        "stop_detection": null
+      }
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 87,
+      "on_fail_action": "ignore",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": 84,
+      "action_direction": "same",
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 87,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 260,
+      "y": 2100
+    }
+  },
+  {
+    "node_id": 87,
+    "name": "袋子到位光电检测到",
+    "type": "step",
+    "function": "status_feedback",
+    "executors": [],
+    "detections": [
+      {
+        "device_id": "",
+        "type": "光电传感器",
+        "part_model": "",
+        "signal_alias": "袋子到位光电",
+        "signal_type": "DI常开",
+        "measured_object": "",
+        "photo_method": "漫反射",
+        "detect_distance": "10",
+        "sensor_size": "",
+        "pressure_sign": "",
+        "pressure_form": "",
+        "range_text": "",
+        "temp_sensor_kind": "",
+        "sensor_count": "",
+        "weigh_readout": "",
+        "level_method": "",
+        "pulses_per_rev": ""
+      }
+    ],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "光电传感器",
+      "part_model": "",
+      "signal_alias": "袋子到位光电",
+      "signal_type": "DI常开",
+      "measured_object": "",
+      "photo_method": "漫反射",
+      "detect_distance": "10",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 88,
+      "on_fail_action": "alarm_pause",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 88,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 260,
+      "y": 2200
+    }
+  },
+  {
+    "node_id": 88,
+    "name": "取走袋子",
+    "type": "step",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 89,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 89,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 260,
+      "y": 2320
+    }
+  },
+  {
+    "node_id": 89,
+    "name": "结束1",
+    "type": "end",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": null,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": null
+    },
+    "outcomes": [],
+    "notes": "",
+    "canvas": {
+      "x": 260,
+      "y": 2420
+    }
+  },
+  {
+    "node_id": 90,
+    "name": "汇合9",
+    "type": "merge",
+    "function": "other",
+    "executors": [],
+    "detections": [],
+    "executor": {
+      "device_id": "",
+      "type": "",
+      "model": "",
+      "device_name": "",
+      "parameters": {},
+      "control_mode": ""
+    },
+    "detection": {
+      "device_id": "",
+      "type": "",
+      "part_model": "",
+      "signal_alias": "",
+      "signal_type": "",
+      "measured_object": "",
+      "photo_method": "",
+      "detect_distance": "",
+      "sensor_size": "",
+      "pressure_sign": "",
+      "pressure_form": "",
+      "range_text": "",
+      "temp_sensor_kind": "",
+      "sensor_count": "",
+      "weigh_readout": "",
+      "level_method": "",
+      "pulses_per_rev": ""
+    },
+    "flow": {
+      "entry_condition": "",
+      "entry_devices": [],
+      "on_success_next_step": 67,
+      "on_fail_action": "alarm_stop",
+      "on_fail_next_step": null,
+      "timeout_ms": 5000,
+      "duration_ms": null,
+      "related_action_id": null,
+      "action_direction": null,
+      "same_position": null,
+      "max_retry_count": null,
+      "alarm_tag": "",
+      "join_mode": "and"
+    },
+    "outcomes": [
+      {
+        "condition": "",
+        "target_node": 67,
+        "action_type": "on_success"
+      }
+    ],
+    "notes": "",
+    "canvas": {
+      "x": 20,
+      "y": 800
+    }
+  }
+]

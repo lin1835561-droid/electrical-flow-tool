@@ -12,6 +12,7 @@
 | `progress.md` | 进度追踪 | Phase1~Phase7状态、每个任务的验收记录、最近变更时间线。 |
 | `docs/SCHEMA.md` | 数据契约 | **最关键文档**。JSON Schema v1.6 全量定义：project/devices/nodes/flow/alarm_tag/max_retry_count等所有字段语义、向后兼容规则、迁移指南。Agent必须据此推断IO/BOM/PLC逻辑。 |
 | `docs/PHASE4-INTEGRATION.md` | Agent集成指南 | Phase 4选型推理的数据语义说明。逐字段解读executors[]/detections[]/function/io推导/bidirectional DO计数(connected components)/decision重试逻辑/alarm合并规则。Agent直接据此编写选型Prompt。 |
+| `docs/PHASE4_IO_BOM_SPEC.md` | 要料引擎 | 器件库适配器、外置规则包、待判断项、硬校验、HTTP API 与 CLI。 |
 | `docs/TECH_STACK.md` | 技术栈 | Python Flask + SQLite + Vanilla JS + SVG Canvas 的完整技术栈定义。 |
 | `docs/DATABASE.md` | 数据库设计 | SQLite 存储结构，data/*.json文件读写规则。 |
 

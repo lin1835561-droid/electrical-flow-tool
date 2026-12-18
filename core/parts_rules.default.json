@@ -1,0 +1,136 @@
+{
+  "role_order": [
+    "plc",
+    "hmi",
+    "relay_module",
+    "module_cable",
+    "magnetic_switch",
+    "switch_bracket",
+    "photo",
+    "sa",
+    "main_breaker",
+    "phase_relay",
+    "control_breaker",
+    "contactor",
+    "fuse_holder",
+    "fuse_core",
+    "filter",
+    "power_supply",
+    "servo_transformer",
+    "socket",
+    "temp_controller",
+    "temp_cover",
+    "ssr",
+    "thermocouple",
+    "heater_rod",
+    "relay_1co",
+    "relay_1co_base",
+    "relay_2co",
+    "relay_2co_base",
+    "light",
+    "estop",
+    "terminal",
+    "resolved_part"
+  ],
+  "known_executor_types": ["cylinder", "servo", "vacuum", "valve", "vfd", "motor", "emergency_stop"],
+  "known_detection_types": ["磁性开关", "光电传感器", "压力", "温度"],
+  "suspicious_break_words": ["通大气", "破真空"],
+  "plc": {
+    "ask_when_missing": true,
+    "brands": {
+      "欧姆龙": {"brand_contains": "欧姆龙", "type_contains": "PLC 主机"},
+      "西门子": {"brand_contains": "西门子", "type_contains": "CPU 主机"},
+      "汇川": {"brand_contains": "汇川", "type_contains": "PLC 主机"}
+    }
+  },
+  "hmi": {
+    "欧姆龙": {"brand_contains": "欧姆龙", "type_contains": "触摸屏", "model_contains": "NB10W-TW01B"},
+    "汇川": {"brand_contains": "汇川", "type_contains": "触摸屏", "model_contains": "ITS7100E"},
+    "西门子": {"brand_contains": "西门子", "type_contains": "触摸屏", "model_contains": "SMART 1000IE"},
+    "威纶通": {"brand_contains": "威纶通", "type_contains": "触摸屏", "model_contains": "CMT2105X"}
+  },
+  "relay_module": {
+    "npn_by_points": {"16": "R16T-NS", "32": "R32C-NS"},
+    "pnp_by_points": {"16": "R16T-PS", "32": "R32C-PS"},
+    "point_steps": [16, 32]
+  },
+  "magnetic_switch": {
+    "switches_per_cylinder": 2,
+    "wire": "两线",
+    "reject_model_contains": ["DMSG", "DMSE", "DMSH", "DMSJ"],
+    "series": [
+      {"names": ["TACQ", "TCL", "TCM", "TWH", "TWM", "HFKL", "HFKP", "BAQK", "ACQ", "SAU", "SDA", "TWQ", "QCK", "HFK", "HFZ", "HFY", "HFP", "HFQ", "AQK", "STW", "MD", "MK", "TR"], "model_contains": "CMSG-020", "bracket": null},
+      {"names": ["TSAI", "BSE", "JSI", "SAI", "ACE", "SE"], "model_contains": "CMSE-020", "bracket": null},
+      {"names": ["HFCQ", "HLQL", "HLSK", "HLQ", "HLS", "QDK", "HLH", "MPG", "HRQ", "HLF", "HGS", "RMH", "HFD", "HRS", "TC", "MU"], "model_contains": "CMSH-020", "bracket": null},
+      {"names": ["TN"], "model_contains": "CS1-J", "bracket": null},
+      {"names": ["SGC", "SC"], "model_contains": "CMSG-020", "bracket_bores": [32, 40], "bracket_model_contains": "F-SC32SH"}
+    ]
+  },
+  "photo": {
+    "default_method": "漫反射",
+    "methods": {
+      "漫反射": {"type_contains": "漫反射", "output_contains": "NPN", "pick": "max_range"},
+      "背景抑制": {"type_contains": "漫反射", "output_contains": "NPN", "pick": "max_range"}
+    }
+  },
+  "heating": {
+    "default_sensor": "K",
+    "controller": {"brand_contains": "欧姆龙", "type_contains": "温控表", "model_contains": "E5CC"},
+    "cover": {"model_contains": "E53-COV23"},
+    "ssr": {"model_contains": "G3NB-220B-1"},
+    "thermocouple": {"model_contains": "AT13B-0.5M-K"},
+    "rods": [{"power_w": 600, "model_contains": "600W", "model_contains_also": "φ12×310"}],
+    "overtemp_relay": {"model_contains": "3RQ0061-0BB40"},
+    "overtemp_relay_qty": 1
+  },
+  "brake_relay": {"model_contains": "3RQ0062-0DB42"},
+  "servo_power_w": {
+    "1R6": 200,
+    "2R8": 400,
+    "4R4": 750,
+    "5R5": 750,
+    "7R6": 1000,
+    "011": 1500,
+    "015": 2000,
+    "020": 3000
+  },
+  "servo_transformer": {
+    "type_contains": "伺服变压器",
+    "prefer_model_contains": "SCT-",
+    "factor": 1.3
+  },
+  "power": {
+    "voltage_ll": 380,
+    "sa_bands": [
+      {"max_a": 16, "model_contains": "TDS416-FRR"},
+      {"max_a": 25, "model_contains": "TDS425-FRR"}
+    ],
+    "main_breaker_bands": [
+      {"max_a": 16, "model_contains": "EA9AN4D16"},
+      {"max_a": 25, "model_contains": "EA9AN4D25"}
+    ],
+    "contactor_type_contains": "交流接触器",
+    "contactor_current_spec": "AC-3 额定电流",
+    "phase_relay": {"model_contains": "RM22TG20"},
+    "control_breaker": {"model_contains": "C2A", "type_contains": "断路器"},
+    "filter": {"type_contains": "单相电源滤波器", "model_contains": "SH420-16-TB", "model_not_contains": ["DG"]},
+    "power_supply": {"model_contains": "S8FS-C10024"},
+    "socket": {"model_contains": "EA9XN310"},
+    "fuse_holder": {"model_contains": "KF-32K"},
+    "fuse_core": {"model_contains": "KFS-B04"},
+    "light": {"type_contains": "LED", "model_contains": "0.6"},
+    "estop": {"model_contains": "XB5AS542C"}
+  },
+  "terminal": {
+    "model_contains": "TP2.5-2-GY",
+    "model_not_contains": ["-EA"],
+    "type_contains": "直插式弹簧端子",
+    "factor": 1.5,
+    "round_to": 10,
+    "estimate_mark": "初估·待画图反推"
+  },
+  "accessory_enforce_tags": ["必选", "配套"],
+  "accessory_defer_model_contains": ["TP2.5-2-GY"],
+  "mechanical_spec_type_contains": ["数字压力开关", "压力开关"],
+  "mechanical_name_contains": ["主气压", "负压开关", "吸盘负压", "气压开关"]
+}

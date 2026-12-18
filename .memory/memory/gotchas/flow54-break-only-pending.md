@@ -1,0 +1,1 @@
+54 步样例的 #14 名称是通大气，但只勾了 vacuum_break、没勾 break_only。原始打底会把它标成待判断，DO 仍按 11 计。回填 break_only 后 DO 才是 10。流程图没写 PLC 品牌时，品牌也是待判断项，要另给 plc_brand 才能选出主机和触摸屏。
