@@ -1,0 +1,10 @@
+{
+  "content_hash": "sha256:3a7d1de1ea61a986fe3acb4e31b4a6144f6bb25bbb72609325ed2f25713447e9",
+  "created_at": "2026-12-18T07:48:02+00:00",
+  "from": "decision.default-selection-rules",
+  "id": "rel.decision-default-selection-rules-supersedes-question-terminal-block-qty",
+  "predicate": "supersedes",
+  "status": "active",
+  "to": "question.terminal-block-qty",
+  "updated_at": "2026-12-18T07:48:02+00:00"
+}

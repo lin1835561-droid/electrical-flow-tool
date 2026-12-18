@@ -1,11 +1,11 @@
 {
   "anchors": [
-    "core/schema.py",
     "docs/SCHEMA.md",
-    "docs/PHASE4-INTEGRATION.md"
+    "docs/PHASE4-INTEGRATION.md",
+    "core/schema.py"
   ],
   "body_path": "memory/decisions/schema-v118.md",
-  "content_hash": "sha256:fd14cc867524c49a421c0e49d9cabc2ac5ed7c013579d28cdfee68c282d58f3c",
+  "content_hash": "sha256:ee4eddea4681ff328c3af13dd6cb73ba2301bfc09b4c7d5f98c6b6f9eeaa3f7c",
   "created_at": "2026-12-17T08:20:34+00:00",
   "evidence": [],
   "id": "decision.schema-v118",
@@ -17,5 +17,5 @@
   "tags": [],
   "title": "契约是 Schema v1.18",
   "type": "decision",
-  "updated_at": "2026-12-17T09:22:50+00:00"
+  "updated_at": "2026-12-18T07:48:02+00:00"
 }

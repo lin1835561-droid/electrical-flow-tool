@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:de0e70c1a2fb8a147672a55c08c1d6e95863f4b627256cd1723312cad460fb2b",
+  "created_at": "2026-12-18T07:48:02+00:00",
+  "from": "decision.default-selection-rules",
+  "id": "rel.decision-default-selection-rules-affects-feature-drawings-and-power",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.drawings-and-power",
+  "updated_at": "2026-12-18T07:48:02+00:00"
+}
