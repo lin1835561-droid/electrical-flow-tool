@@ -1,0 +1,20 @@
+{
+  "anchors": [
+    "docs/PHASE4-INTEGRATION.md",
+    "docs/SCHEMA.md"
+  ],
+  "body_path": "memory/decisions/default-selection-rules.md",
+  "content_hash": "sha256:5e1552766422735cf26ea7370b349189280a0c192e7bf7be6da917552e334b5f",
+  "created_at": "2026-12-18T07:48:02+00:00",
+  "evidence": [],
+  "id": "decision.default-selection-rules",
+  "source": {
+    "kind": "agent",
+    "task": "同步 2026-12-18 五条默认选型与五步闭环"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "五条默认选型",
+  "type": "decision",
+  "updated_at": "2026-12-18T07:48:02+00:00"
+}

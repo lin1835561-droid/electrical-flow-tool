@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:b4095c659f0fa678d2164c09cdf526287657dcf11ffd5daa1068a4e827f85a3e",
+  "created_at": "2026-12-18T07:48:02+00:00",
+  "from": "decision.five-step-loop",
+  "id": "rel.decision-five-step-loop-affects-feature-parts-request-list",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.parts-request-list",
+  "updated_at": "2026-12-18T07:48:02+00:00"
+}

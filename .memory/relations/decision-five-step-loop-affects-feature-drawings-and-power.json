@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:f9b047722566a458d86b44865adf030d8aaddab6f90dd52913937c2da21622b4",
+  "created_at": "2026-12-18T07:48:02+00:00",
+  "from": "decision.five-step-loop",
+  "id": "rel.decision-five-step-loop-affects-feature-drawings-and-power",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.drawings-and-power",
+  "updated_at": "2026-12-18T07:48:02+00:00"
+}

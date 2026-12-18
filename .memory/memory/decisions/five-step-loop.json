@@ -1,0 +1,19 @@
+{
+  "anchors": [
+    "docs/PHASE4-INTEGRATION.md"
+  ],
+  "body_path": "memory/decisions/five-step-loop.md",
+  "content_hash": "sha256:c6e553dcb7518f1c104b588b3da0d0be158ffe72195c7241c6032c1ec8d9294a",
+  "created_at": "2026-12-18T07:48:02+00:00",
+  "evidence": [],
+  "id": "decision.five-step-loop",
+  "source": {
+    "kind": "agent",
+    "task": "同步 2026-12-18 五条默认选型与五步闭环"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "选型走五步闭环",
+  "type": "decision",
+  "updated_at": "2026-12-18T07:48:02+00:00"
+}

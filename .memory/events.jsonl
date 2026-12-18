@@ -46,3 +46,15 @@
 {"actor":"agent","event":"memory.updated","id":"feature.plc-and-hmi","timestamp":"2026-12-17T09:20:28+00:00"}
 {"actor":"agent","event":"memory.updated","id":"decision.parts-from-archive","timestamp":"2026-12-17T09:22:50+00:00"}
 {"actor":"agent","event":"memory.updated","id":"decision.schema-v118","timestamp":"2026-12-17T09:22:50+00:00"}
+{"actor":"agent","event":"memory.updated","id":"feature.parts-request-list","timestamp":"2026-12-18T07:48:02+00:00"}
+{"actor":"agent","event":"memory.updated","id":"feature.drawings-and-power","timestamp":"2026-12-18T07:48:02+00:00"}
+{"actor":"agent","event":"memory.updated","id":"decision.parts-from-archive","timestamp":"2026-12-18T07:48:02+00:00"}
+{"actor":"agent","event":"memory.updated","id":"decision.schema-v118","timestamp":"2026-12-18T07:48:02+00:00"}
+{"actor":"agent","event":"memory.created","id":"decision.default-selection-rules","timestamp":"2026-12-18T07:48:02+00:00"}
+{"actor":"agent","event":"relation.created","relation_id":"rel.decision-default-selection-rules-affects-feature-parts-request-list","timestamp":"2026-12-18T07:48:02+00:00"}
+{"actor":"agent","event":"relation.created","relation_id":"rel.decision-default-selection-rules-affects-feature-drawings-and-power","timestamp":"2026-12-18T07:48:02+00:00"}
+{"actor":"agent","event":"memory.created","id":"decision.five-step-loop","timestamp":"2026-12-18T07:48:02+00:00"}
+{"actor":"agent","event":"relation.created","relation_id":"rel.decision-five-step-loop-affects-feature-parts-request-list","timestamp":"2026-12-18T07:48:02+00:00"}
+{"actor":"agent","event":"relation.created","relation_id":"rel.decision-five-step-loop-affects-feature-drawings-and-power","timestamp":"2026-12-18T07:48:02+00:00"}
+{"actor":"agent","event":"memory.updated","id":"question.terminal-block-qty","timestamp":"2026-12-18T07:48:02+00:00"}
+{"actor":"agent","event":"memory.superseded","id":"question.terminal-block-qty","reason":"2026-12-18 林鹏飞拍板：端子排在选型/要料只按外部 IO 与电源线粗估并标注初估·待画图反推，精确片数由画图 Agent 回写。这条开放问题被五条默认选型取代。","timestamp":"2026-12-18T07:48:02+00:00"}
