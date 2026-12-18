@@ -1,0 +1,27 @@
+{
+  "anchors": [
+    "core/agent_session.py",
+    "core/agent_stages.py",
+    "core/agent_launch.py",
+    "core/agent_api.py",
+    "core/agent_mcp.py",
+    "tools/agent_mcp.py",
+    "static/js/agent-panel.js",
+    "docs/AGENT_ACCESS.md"
+  ],
+  "body_path": "memory/features/agent-access.md",
+  "content_hash": "sha256:2e39794c99757c470d9e5784f98686409395b2b9329d77db0430d1b2c1a476ae",
+  "created_at": "2026-12-18T09:12:35+00:00",
+  "evidence": [],
+  "id": "feature.agent-access",
+  "source": {
+    "kind": "agent",
+    "task": "本机 Agent 接入要料工作"
+  },
+  "stage": "building",
+  "status": "active",
+  "tags": [],
+  "title": "Agent 接入要料",
+  "type": "feature",
+  "updated_at": "2026-12-18T09:12:52+00:00"
+}

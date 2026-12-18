@@ -211,7 +211,7 @@ class DetectionMigrationTest(unittest.TestCase):
 
 class DetectionIoRegressionTest(unittest.TestCase):
     def test_fixtures_keep_the_same_counts(self):
-        nodes_path = ROOT / "data" / "nodes.json"
+        nodes_path = ROOT / "tests" / "fixtures" / "bag_machine_23.json"
         raw_nodes = json.loads(nodes_path.read_text(encoding="utf-8"))
         normalized = [_normalize_node(node) for node in raw_nodes]
         linked = count_linked_executor_io(normalized)

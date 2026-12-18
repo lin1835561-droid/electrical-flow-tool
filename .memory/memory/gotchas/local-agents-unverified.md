@@ -1,0 +1,1 @@
+云端没有 WorkBuddy 和豆包工作桌面程序，也没有 Codex 登录。Codex CLI 能登记 stdio MCP，但对话界面未实测。用户电脑路径 D:\Projects\electrical-flow-tool 和常用元器件清单需要在本机补测。
