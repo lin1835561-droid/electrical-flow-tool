@@ -140,6 +140,12 @@ class AgentAccessTest(unittest.TestCase):
         self.assertEqual(body["stage"], 1)
         self.assertEqual(body["context"]["stage"]["id"], 1)
         self.assertEqual(body["context"]["flow"]["node_count"], 54)
+        task = body["task"]
+        self.assertEqual(task["stage"], 1)
+        self.assertTrue(task["rules"])
+        self.assertEqual(task["flow"]["node_count"], 54)
+        self.assertEqual(task["lib_dir"], str(FIXTURE_LIB))
+        self.assertIn("handoff", task)
 
         self.client.post("/api/agent/submit", json={"findings": [], "complete": True})
         again = self.client.post("/api/agent/attach", json={"agent_name": "workbuddy"})
@@ -148,6 +154,9 @@ class AgentAccessTest(unittest.TestCase):
         self.assertEqual(current["stage"], 3)
         self.assertEqual(current["context"]["stage"]["name"], "补齐判断")
         self.assertTrue(current["context"]["handoff"])
+        self.assertEqual(current["task"]["stage"], 3)
+        self.assertTrue(current["task"]["rules"])
+        self.assertTrue(current["task"]["handoff"].get("findings") is not None)
 
     def test_second_flow_can_draft(self):
         flow3 = json.loads(FLOW3.read_text(encoding="utf-8"))
@@ -235,6 +244,104 @@ class AgentAccessTest(unittest.TestCase):
             self.assertTrue(agents[key]["docs_mcp"])
             self.assertFalse(agents[key]["verified_on_this_machine"])
             self.assertEqual(agents[key]["context_in_app"], "unverified")
+
+    def test_api_start_exposes_current_task(self):
+        started = self.client.post("/api/agent/start", json={
+            "lib_dir": str(FIXTURE_LIB),
+            "flow": self._flow54(),
+            "agent_name": "api",
+        })
+        self.assertEqual(started.status_code, 200, started.get_json())
+        task = started.get_json()["task"]
+        self.assertEqual(task["stage_name"], "初看流程图")
+        self.assertTrue(task["rules"])
+        self.assertEqual(task["flow"]["node_count"], 54)
+        self.assertEqual(task["lib_dir"], str(FIXTURE_LIB))
+        fetched = self.client.get("/api/agent/task")
+        self.assertEqual(fetched.status_code, 200)
+        self.assertEqual(fetched.get_json()["stage"], 1)
+        session = self.client.get("/api/agent/session").get_json()
+        titles = [item["title"] for item in session["transcript"]]
+        self.assertIn("当前环节任务", titles)
+
+    def test_local_agent_start_hands_task_and_completes_judgment(self):
+        fake = ROOT / "tests" / "fixtures" / "fake_stage_agent.py"
+        old = os.environ.get("ELECTRICAL_AGENT_OVERRIDE_CMD")
+        os.environ["ELECTRICAL_AGENT_OVERRIDE_CMD"] = str(fake)
+        try:
+            started = self.client.post("/api/agent/start", json={
+                "lib_dir": str(FIXTURE_LIB),
+                "flow": self._flow54(),
+                "agent_name": "codex",
+            })
+            self.assertEqual(started.status_code, 200, started.get_json())
+            launch = started.get_json()["launch"]
+            self.assertTrue(launch.get("task_handed"), launch)
+            session = {}
+            for _ in range(40):
+                session = self.client.get("/api/agent/session").get_json()
+                if session.get("status") == "done":
+                    break
+                import time
+                time.sleep(0.15)
+            self.assertEqual(session.get("status"), "done", session)
+            self.assertEqual(session.get("stage"), 6)
+            csv_path = Path(session["result_paths"]["csv"])
+            self.assertTrue(csv_path.exists())
+            draft = json.loads(Path(session["result_paths"]["draft"]).read_text(encoding="utf-8"))
+            self.assertEqual([line["code"] for line in draft["lines"]], GOLD_CODES)
+            kinds = {item["kind"] for item in session["transcript"]}
+            self.assertTrue({"task", "launch", "output", "script", "handoff"} <= kinds)
+            outputs = [item for item in session["transcript"] if item["kind"] == "output"]
+            self.assertGreaterEqual(len(outputs), 3)
+        finally:
+            if old is None:
+                os.environ.pop("ELECTRICAL_AGENT_OVERRIDE_CMD", None)
+            else:
+                os.environ["ELECTRICAL_AGENT_OVERRIDE_CMD"] = old
+
+    def test_missing_local_agent_keeps_system_window(self):
+        started = self.client.post("/api/agent/start", json={
+            "lib_dir": str(FIXTURE_LIB),
+            "flow": self._flow54(),
+            "agent_name": "doubao",
+        })
+        self.assertEqual(started.status_code, 200, started.get_json())
+        body = started.get_json()
+        launch = body["launch"]
+        self.assertFalse(launch.get("task_handed"))
+        self.assertTrue(launch.get("remaining_setup"))
+        self.assertEqual(body["stage"], 1)
+        self.assertEqual(body["task"]["flow"]["node_count"], 54)
+        asked = self.client.post("/api/agent/ask", json={"question": "还要等多久？"})
+        self.assertTrue(asked.get_json()["waiting_for_reply"])
+        replied = self.client.post("/api/agent/reply", json={"text": "先看窗口里的任务"})
+        self.assertFalse(replied.get_json()["waiting_for_reply"])
+        context = self.client.get("/api/agent/context").get_json()
+        self.assertEqual(context["stage"]["id"], 1)
+        self.assertTrue(context["rules"])
+
+    def test_workbuddy_mcp_is_written_to_user_config(self):
+        home = Path(self.tmp.name) / "home"
+        home.mkdir()
+        old_home = os.environ.get("ELECTRICAL_AGENT_HOME")
+        os.environ["ELECTRICAL_AGENT_HOME"] = str(home)
+        try:
+            from core.agent_launch import configure_agent
+            result = configure_agent("workbuddy")
+            cfg = home / ".workbuddy" / "mcp.json"
+            self.assertTrue(cfg.exists())
+            data = json.loads(cfg.read_text(encoding="utf-8"))
+            server = data["mcpServers"]["electrical-flow"]
+            self.assertTrue(server["command"])
+            self.assertTrue(server["args"][0].endswith("agent_mcp.py"))
+            self.assertTrue(any("信任" in item for item in result["remaining_setup"]))
+            self.assertFalse((ROOT / ".workbuddy" / "mcp.json").exists())
+        finally:
+            if old_home is None:
+                os.environ.pop("ELECTRICAL_AGENT_HOME", None)
+            else:
+                os.environ["ELECTRICAL_AGENT_HOME"] = old_home
 
 
 if __name__ == "__main__":

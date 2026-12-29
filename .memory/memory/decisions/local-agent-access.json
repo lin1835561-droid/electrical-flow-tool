@@ -1,12 +1,11 @@
 {
   "anchors": [
     "core/agent_api.py",
-    "core/agent_mcp.py",
-    "docs/AGENT_ACCESS.md",
-    "AGENTS.md"
+    "core/agent_launch.py",
+    "docs/AGENT_ACCESS.md"
   ],
   "body_path": "memory/decisions/local-agent-access.md",
-  "content_hash": "sha256:52d164598f4c6c51bf68c9f6c3e7ad1601a9e0093b5273d621493e6eeaf12553",
+  "content_hash": "sha256:d3451fc44d171c7c570875939ec3ecc75cc414e4759d1c9c7bd0ac1a01f930b4",
   "created_at": "2026-12-18T09:12:35+00:00",
   "evidence": [],
   "id": "decision.local-agent-access",
@@ -18,5 +17,5 @@
   "tags": [],
   "title": "Agent 走本机接口",
   "type": "decision",
-  "updated_at": "2026-12-18T09:12:52+00:00"
+  "updated_at": "2026-12-29T03:49:20+00:00"
 }

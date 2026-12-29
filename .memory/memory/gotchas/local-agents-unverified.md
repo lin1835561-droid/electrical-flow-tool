@@ -1,1 +1,1 @@
-云端没有 WorkBuddy 和豆包工作桌面程序，也没有 Codex 登录。Codex CLI 能登记 stdio MCP，但对话界面未实测。用户电脑路径 D:\Projects\electrical-flow-tool 和常用元器件清单需要在本机补测。
+云端没有 WorkBuddy 和豆包工作桌面程序，也没有已登录的 Codex 对话。自动化测试只用假 Agent 进程证明任务能交出去。Codex、WorkBuddy、豆包工作在用户电脑上的真实对话和上下文可见性仍需补测。不要把只打开软件写成已经开始干活。

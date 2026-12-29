@@ -47,7 +47,12 @@ function startPartsWork() {
         showToast(result.data.error || "启动失败", "error");
         return;
       }
-      showToast("要料工作已启动", "ok");
+      const launch = result.data.launch || {};
+      if (launch.agent_id && !launch.task_handed) {
+        showToast(launch.reason || "任务还没有交给该 Agent，请看窗口里的剩余步骤", "error");
+      } else {
+        showToast("要料工作已启动", "ok");
+      }
       renderAgentSession(result.data);
     })
     .catch(function () { showToast("启动失败", "error"); });
@@ -99,7 +104,11 @@ function renderAgentSession(data) {
     const launch = data.launch || {};
     const surface = data.context_surface === "agent" ? "在 Agent 软件中交互" : "在本窗口显示上下文";
     const launchText = launch.reason ? (" · " + launch.reason) : "";
-    meta.textContent = "接入：" + (data.agent_name || data.mode || "") + " · " + surface + launchText;
+    const handed = launch.task_handed ? " · 任务已交给 Agent" : (launch.agent_id ? " · 任务尚未交给 Agent" : "");
+    const remain = (launch.remaining_setup && launch.remaining_setup.length)
+      ? (" · 还差：" + launch.remaining_setup.join("；"))
+      : "";
+    meta.textContent = "接入：" + (data.agent_name || data.mode || "") + " · " + surface + launchText + handed + remain;
   }
   const rows = data.transcript || [];
   log.innerHTML = rows.map(function (item) {

@@ -76,3 +76,9 @@
 {"actor":"agent","event":"memory.updated","id":"decision.stage-handoff-compact","timestamp":"2026-12-18T09:12:52+00:00"}
 {"actor":"agent","event":"memory.updated","id":"gotcha.local-agents-unverified","timestamp":"2026-12-18T09:12:52+00:00"}
 {"actor":"agent","event":"memory.updated","id":"decision.offline-local","timestamp":"2026-12-18T09:12:52+00:00"}
+{"actor":"agent","event":"memory.updated","id":"feature.agent-access","timestamp":"2026-12-29T03:49:20+00:00"}
+{"actor":"agent","event":"memory.updated","id":"decision.local-agent-access","timestamp":"2026-12-29T03:49:20+00:00"}
+{"actor":"agent","event":"memory.updated","id":"gotcha.local-agents-unverified","timestamp":"2026-12-29T03:49:20+00:00"}
+{"actor":"agent","event":"memory.created","id":"decision.launch-hands-task","timestamp":"2026-12-29T03:49:20+00:00"}
+{"actor":"agent","event":"relation.created","relation_id":"rel.decision-launch-hands-task-affects-feature-agent-access","timestamp":"2026-12-29T03:49:20+00:00"}
+{"actor":"agent","event":"memory.updated","id":"decision.launch-hands-task","timestamp":"2026-12-29T03:49:38+00:00"}

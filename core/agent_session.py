@@ -16,6 +16,7 @@ from core.agent_stages import (
     next_stage_id,
     stage_info,
 )
+from core.agent_task import build_task
 from core.data_store import assemble_project
 from core.parts_check import check_parts
 from core.parts_draft import draft_parts, load_rules
@@ -76,6 +77,7 @@ def _empty_session() -> dict[str, Any]:
         "transcript": [],
         "result_paths": {},
         "launch": {},
+        "task": {},
         "updated_at": "",
     }
 
@@ -162,9 +164,46 @@ def public_status(session: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         "handoff": session.get("handoff") or {},
         "open_questions": session.get("open_questions") or [],
         "launch": session.get("launch") or {},
+        "task": session.get("task") or {},
         "updated_at": session.get("updated_at"),
         "transcript": session.get("transcript") or [],
     }
+
+
+def refresh_task(session: dict[str, Any]) -> dict[str, Any]:
+    session["task"] = build_task(session)
+    return session["task"]
+
+
+def save_task_files(session: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    session = session or load_session()
+    task = refresh_task(session)
+    work = agent_dir()
+    (work / "current_task.json").write_text(
+        json.dumps(task, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    from core.agent_task import task_prompt
+    (work / "current_task.txt").write_text(task_prompt(task) + "\n", encoding="utf-8")
+    save_session(session)
+    return task
+
+
+def record_agent_output(launch: dict[str, Any], text: Optional[str]) -> dict[str, Any]:
+    with LOCK:
+        session = load_session()
+        if launch:
+            session["launch"] = {key: value for key, value in launch.items() if key != "_proc"}
+        if text:
+            _log(session, "agent", "Agent 输出", text)
+        elif launch:
+            _log(session, "launch", "本机 Agent 启动结果", session["launch"])
+        save_session(session)
+        return public_status(session)
+
+
+def _resume_local_agent() -> None:
+    from core.agent_launch import resume_local_agent_work
+    resume_local_agent_work()
 
 
 def stage_context(session: Optional[dict[str, Any]] = None) -> dict[str, Any]:
@@ -186,6 +225,8 @@ def stage_context(session: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         "open_questions": session.get("open_questions") or [],
         "user_replies": session.get("user_replies") or [],
         "result_paths": session.get("result_paths") or {},
+        "lib_dir": lib_dir,
+        "task": refresh_task(session),
         "instruction": (
             f"当前是第 {info['id']} 步「{info['name']}」。"
             "只按本环节规则工作。需要资料时继续调用工具，不要让用户手写提示词。"
@@ -213,7 +254,9 @@ def start_session(payload: Optional[dict[str, Any]] = None, *, attach: bool = Fa
                 "stage": current.get("stage"),
                 "status": current.get("status"),
             })
+            refresh_task(current)
             save_session(current)
+            save_task_files(current)
             return public_status(current)
 
         lib_dir = resolve_lib_dir(payload.get("lib_dir"))
@@ -235,9 +278,13 @@ def start_session(payload: Optional[dict[str, Any]] = None, *, attach: bool = Fa
             "lib_dir": lib_dir,
             "attach": attach,
         })
+        refresh_task(session)
+        _log(session, "task", "当前环节任务", session["task"])
         save_session(session)
         _run_script_if_needed(session)
+        refresh_task(session)
         save_session(session)
+        save_task_files(session)
         return public_status(session)
 
 
@@ -247,7 +294,9 @@ def attach_session(payload: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     status = start_session(payload, attach=True)
     session = load_session()
     context = stage_context(session)
+    status = public_status(load_session())
     status["context"] = context
+    status["task"] = context.get("task") or session.get("task") or build_task(session)
     return status
 
 
@@ -311,10 +360,12 @@ def _run_script_if_needed(session: dict[str, Any]) -> None:
             break
         _new_conversation(session)
         session["status"] = "waiting_agent"
+        refresh_task(session)
         _log(session, "handoff", "进入下一环节，已开新对话", {
             "stage": session["stage"],
             "handoff": session["handoff"],
         })
+        _log(session, "task", "当前环节任务", session["task"])
 
 
 def ask_user(question: str, payload: Optional[dict[str, Any]] = None) -> dict[str, Any]:
@@ -348,8 +399,11 @@ def reply_user(text: str) -> dict[str, Any]:
         session["waiting_for_reply"] = False
         session["status"] = "waiting_agent"
         _log(session, "reply", "用户回复", item)
+        refresh_task(session)
         save_session(session)
-        return public_status(session)
+        status = public_status(session)
+    _resume_local_agent()
+    return status
 
 
 def submit_output(payload: dict[str, Any]) -> dict[str, Any]:
@@ -372,6 +426,7 @@ def submit_output(payload: dict[str, Any]) -> dict[str, Any]:
                 session["open_questions"] = [{"id": uuid.uuid4().hex[:8], "text": str(q)} for q in questions]
                 session["waiting_for_reply"] = True
                 session["status"] = "waiting_user"
+                refresh_task(session)
                 save_session(session)
                 return public_status(session)
         elif info["id"] == 3:
@@ -382,6 +437,7 @@ def submit_output(payload: dict[str, Any]) -> dict[str, Any]:
                 session["open_questions"] = [{"id": uuid.uuid4().hex[:8], "text": str(q)} for q in questions]
                 session["waiting_for_reply"] = True
                 session["status"] = "waiting_user"
+                refresh_task(session)
                 save_session(session)
                 return public_status(session)
         elif info["id"] == 5:
@@ -396,17 +452,24 @@ def submit_output(payload: dict[str, Any]) -> dict[str, Any]:
             session["status"] = "done"
             session["waiting_for_reply"] = False
             _log(session, "done", "要料闭环完成", session.get("result_paths"))
+            refresh_task(session)
             save_session(session)
             return public_status(session)
         _new_conversation(session)
         session["status"] = "waiting_agent"
+        refresh_task(session)
         _log(session, "handoff", "进入下一环节，已开新对话", {
             "stage": session["stage"],
             "handoff": session["handoff"],
         })
+        _log(session, "task", "当前环节任务", session["task"])
         _run_script_if_needed(session)
+        refresh_task(session)
         save_session(session)
-        return public_status(session)
+        save_task_files(session)
+        status = public_status(session)
+    _resume_local_agent()
+    return status
 
 
 def search_parts(query: str, lib_dir: Optional[str] = None) -> dict[str, Any]:
@@ -432,9 +495,12 @@ def search_parts(query: str, lib_dir: Optional[str] = None) -> dict[str, Any]:
 def record_launch(launch: dict[str, Any]) -> dict[str, Any]:
     with LOCK:
         session = load_session()
-        session["launch"] = launch
+        session["launch"] = {key: value for key, value in launch.items() if key != "_proc"}
         if launch.get("context_surface"):
             session["context_surface"] = launch["context_surface"]
-        _log(session, "launch", "尝试启动本机 Agent", launch)
+        refresh_task(session)
+        _log(session, "launch", "尝试启动本机 Agent", session["launch"])
+        _log(session, "task", "当前环节任务", session["task"])
         save_session(session)
+        save_task_files(session)
         return public_status(session)

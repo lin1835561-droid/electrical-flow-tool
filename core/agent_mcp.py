@@ -22,7 +22,7 @@ SERVER_INFO = {"name": "electrical-flow-tool", "version": "1.0.0"}
 TOOLS = [
     {
         "name": "attach",
-        "description": "主动接入要料工作。若还没有会话就从当前流程图启动；若已在进行，立刻返回当前环节。",
+        "description": "主动接入要料工作。若还没有会话就从当前流程图启动；若已在进行，立刻返回当前环节、规则、流程图、器件库位置和上一环节交接。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -116,6 +116,7 @@ def handle_rpc(message: dict[str, Any]) -> Optional[dict[str, Any]]:
                 "serverInfo": SERVER_INFO,
                 "instructions": (
                     "你已接入电气流程工具。先调用 attach 或 get_stage_context，"
+                    "立刻取得当前环节任务：环节、规则、流程图、器件库位置、上一环节交接。"
                     "按返回的当前环节和规则工作。编码只从器件库查。提问用 ask_user。"
                     "不要让用户手写提示词或敲命令。"
                 ),

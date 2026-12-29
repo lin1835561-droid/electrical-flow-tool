@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from flask import Blueprint, jsonify, request
 
-from core.agent_launch import launch_agent, mcp_stdio_config, probe_agents
+from core.agent_launch import mcp_stdio_config, probe_agents, start_local_agent_work
 from core.agent_mcp import handle_rpc
 from core.agent_session import (
     attach_session,
@@ -12,6 +12,7 @@ from core.agent_session import (
     public_status,
     reply_user,
     resolve_lib_dir,
+    save_task_files,
     search_parts,
     stage_context,
     start_session,
@@ -39,19 +40,19 @@ def post_start():
     agent_id = payload.get("agent_name") or payload.get("agent") or "api"
     launch = {}
     if agent_id in ("codex", "workbuddy", "doubao"):
-        launch = launch_agent(agent_id)
         payload["mode"] = "local_agent"
         payload["agent_name"] = agent_id
         payload["context_surface"] = "system"
-        payload["launch"] = launch
     try:
         if not payload.get("lib_dir"):
             payload["lib_dir"] = resolve_lib_dir()
         status = start_session(payload)
-        if launch:
+        if agent_id in ("codex", "workbuddy", "doubao"):
+            launch = start_local_agent_work(agent_id)
             status = record_launch(launch)
         status["agents"] = probe_agents()
         status["mcp"] = mcp_stdio_config()
+        status["task"] = status.get("task") or load_session().get("task") or {}
         return jsonify(status)
     except (OSError, ValueError, RuntimeError) as exc:
         return jsonify({"error": str(exc)}), 400
@@ -61,6 +62,17 @@ def post_start():
 def post_attach():
     try:
         return jsonify(attach_session(_payload()))
+    except (OSError, ValueError, RuntimeError) as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@agent_bp.route("/task", methods=["GET"])
+def get_task():
+    try:
+        session = load_session()
+        if not session.get("session_id") or session.get("status") == "idle":
+            attach_session({})
+        return jsonify(save_task_files())
     except (OSError, ValueError, RuntimeError) as exc:
         return jsonify({"error": str(exc)}), 400
 

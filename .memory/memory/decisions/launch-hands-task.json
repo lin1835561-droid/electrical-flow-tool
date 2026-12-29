@@ -1,0 +1,21 @@
+{
+  "anchors": [
+    "core/agent_launch.py",
+    "core/agent_task.py",
+    "docs/AGENT_ACCESS.md"
+  ],
+  "body_path": "memory/decisions/launch-hands-task.md",
+  "content_hash": "sha256:ab0314907ccc3ea47934eb15ea96b70f390c7afd164c0279c21b0d823282b99a",
+  "created_at": "2026-12-29T03:49:20+00:00",
+  "evidence": [],
+  "id": "decision.launch-hands-task",
+  "source": {
+    "kind": "agent",
+    "task": "补齐要料启动时把当前环节任务交给 Agent"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "启动必须交出当前环节任务",
+  "type": "decision",
+  "updated_at": "2026-12-29T03:49:38+00:00"
+}

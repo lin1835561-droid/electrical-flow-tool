@@ -77,4 +77,4 @@ python -m unittest discover -s tests
 
 `tests/test_parts_draft.py` 用 `tests/fixtures/flow_54_steps.json` 和 `tests/fixtures/parts_library/`。原始 54 步图能标出 `#14` 的单独破真空待判断。补上 `break_only` 和 PLC 品牌欧姆龙之后，已定 27 行的编码、数量、端子排 40 片且带初估标记，与已定版清单一致；6 行不进电气清单；硬校验 `ok` 为真。
 
-软件内启动和 Agent 接入见 `docs/AGENT_ACCESS.md`。`tests/test_agent_access.py` 覆盖 API 上下文窗口、主动接入当前环节、环节交接，以及 54 步图与另一张流程图。
+软件内启动和 Agent 接入见 `docs/AGENT_ACCESS.md`。`tests/test_agent_access.py` 覆盖 API 上下文窗口、当前环节任务、主动接入、把任务交给本机进程、环节交接，以及 54 步图与另一张流程图。
