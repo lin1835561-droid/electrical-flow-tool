@@ -1,0 +1,1 @@
+draft_to_csv 用 \n 做行尾，write_csv 按 UTF-8 字节落盘。csv.writer 默认 \r\n 再经 Path.write_text，Windows 会写成 \r\r\n，Excel/WPS 会多出空行。导出入口是环节 4 的 parts_list.csv、CLI export 和 /api/parts/export。

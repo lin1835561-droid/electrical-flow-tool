@@ -10,8 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.agent_mcp import serve_stdio
+from core.agent_mcp import force_utf8_stdio, serve_stdio
 
 
 if __name__ == "__main__":
+    force_utf8_stdio()
     serve_stdio()

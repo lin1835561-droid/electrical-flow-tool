@@ -107,6 +107,10 @@ class AgentAccessTest(unittest.TestCase):
         self.assertTrue(csv_path.exists())
         raw = csv_path.read_bytes()
         self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))
+        self.assertNotIn(b"\r\r\n", raw)
+        self.assertNotIn(b"\r\r", raw)
+        csv_text = raw.decode("utf-8-sig")
+        self.assertFalse(any(not line.strip() for line in csv_text.splitlines()))
 
         draft = json.loads(Path(after_check["result_paths"]["draft"]).read_text(encoding="utf-8"))
         self.assertEqual([line["code"] for line in draft["lines"]], GOLD_CODES)
@@ -216,24 +220,89 @@ class AgentAccessTest(unittest.TestCase):
         self.assertEqual(payload["context"]["flow"]["node_count"], 54)
 
         env = os.environ.copy()
+        env.pop("PYTHONUTF8", None)
+        env.pop("PYTHONIOENCODING", None)
         proc = subprocess.run(
             [sys.executable, str(ROOT / "tools" / "agent_mcp.py")],
-            input=json.dumps({
+            input=(json.dumps({
                 "jsonrpc": "2.0",
                 "id": 1,
                 "method": "initialize",
                 "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "stdio", "version": "0"}},
-            }) + "\n" + json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}) + "\n",
+            }) + "\n" + json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}) + "\n").encode("utf-8"),
             cwd=ROOT,
             capture_output=True,
-            text=True,
             env=env,
             check=False,
         )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        lines = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", errors="replace"))
+        lines = [json.loads(line) for line in proc.stdout.decode("utf-8").splitlines() if line.strip()]
         self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "electrical-flow-tool")
         self.assertTrue(any(item["name"] == "attach" for item in lines[1]["result"]["tools"]))
+
+    def test_stdio_mcp_utf8_when_windows_stdio_is_gbk(self):
+        env = os.environ.copy()
+        env.pop("PYTHONUTF8", None)
+        env["PYTHONIOENCODING"] = "gbk"
+        request = (
+            json.dumps({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "中文客户端", "version": "0"},
+                },
+            }, ensure_ascii=False)
+            + "\n"
+            + json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, ensure_ascii=False)
+            + "\n"
+            + json.dumps({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "attach", "arguments": {"lib_dir": str(FIXTURE_LIB), "flow": self._flow54(), "agent_name": "中文代理"}},
+            }, ensure_ascii=False)
+            + "\n"
+            + json.dumps({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {"name": "search_parts", "arguments": {"query": "热电偶"}},
+            }, ensure_ascii=False)
+            + "\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "agent_mcp.py")],
+            input=request.encode("utf-8"),
+            cwd=ROOT,
+            capture_output=True,
+            env=env,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", errors="replace"))
+        lines = [json.loads(line) for line in proc.stdout.decode("utf-8").splitlines() if line.strip()]
+        self.assertIn("电气流程工具", lines[0]["result"]["instructions"])
+        descriptions = " ".join(item["description"] for item in lines[1]["result"]["tools"])
+        self.assertIn("主动接入要料工作", descriptions)
+        attached = json.loads(lines[2]["result"]["content"][0]["text"])
+        self.assertEqual(attached["stage"], 1)
+        self.assertEqual(attached["context"]["flow"]["node_count"], 54)
+        found = json.loads(lines[3]["result"]["content"][0]["text"])
+        self.assertEqual(found["query"], "热电偶")
+        self.assertTrue(any("热电偶" in (item.get("name") or "") for item in found["hits"]))
+
+        http_search = self.client.post("/api/agent/mcp", json={
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {"name": "search_parts", "arguments": {"query": "热电偶"}},
+        })
+        self.assertEqual(http_search.status_code, 200)
+        http_found = json.loads(http_search.get_json()["result"]["content"][0]["text"])
+        self.assertEqual(http_found["query"], "热电偶")
+        self.assertTrue(any("热电偶" in (item.get("name") or "") for item in http_found["hits"]))
 
     def test_local_agent_probe_does_not_claim_unverified_apps(self):
         probed = self.client.get("/api/agent/agents")
@@ -340,8 +409,7 @@ class AgentAccessTest(unittest.TestCase):
     def test_workbuddy_mcp_is_not_written_when_program_missing(self):
         home = Path(self.tmp.name) / "home"
         home.mkdir()
-        old_home = os.environ.get("ELECTRICAL_AGENT_HOME")
-        os.environ["ELECTRICAL_AGENT_HOME"] = str(home)
+        saved = _isolate_agent_probe(self.tmp.name, home)
         try:
             from core.agent_launch import configure_agent, find_agent
             self.assertEqual(find_agent("workbuddy"), "")
@@ -350,10 +418,7 @@ class AgentAccessTest(unittest.TestCase):
             self.assertTrue(any("没有找到WorkBuddy" in item for item in result["remaining_setup"]))
             self.assertFalse((ROOT / ".workbuddy" / "mcp.json").exists())
         finally:
-            if old_home is None:
-                os.environ.pop("ELECTRICAL_AGENT_HOME", None)
-            else:
-                os.environ["ELECTRICAL_AGENT_HOME"] = old_home
+            _restore_agent_probe(saved)
 
     def test_finds_workbuddy_from_shortcut_and_install_folder(self):
         install = Path(self.tmp.name) / "apps" / "WorkBuddyAI"
@@ -388,23 +453,13 @@ class AgentAccessTest(unittest.TestCase):
         home = Path(self.tmp.name) / "home"
         home.mkdir()
         (home / ".npmrc").write_text(f"prefix={prefix}\n", encoding="utf-8")
-        old_home = os.environ.get("ELECTRICAL_AGENT_HOME")
-        old_prefix = os.environ.get("NPM_CONFIG_PREFIX")
-        os.environ["ELECTRICAL_AGENT_HOME"] = str(home)
-        os.environ.pop("NPM_CONFIG_PREFIX", None)
+        saved = _isolate_agent_probe(self.tmp.name, home)
         try:
             from core.agent_launch import find_agent
             found = find_agent("codex")
             self.assertEqual(Path(found).resolve(), (prefix / "codex.cmd").resolve())
         finally:
-            if old_home is None:
-                os.environ.pop("ELECTRICAL_AGENT_HOME", None)
-            else:
-                os.environ["ELECTRICAL_AGENT_HOME"] = old_home
-            if old_prefix is None:
-                os.environ.pop("NPM_CONFIG_PREFIX", None)
-            else:
-                os.environ["NPM_CONFIG_PREFIX"] = old_prefix
+            _restore_agent_probe(saved)
 
     def test_finds_codex_from_npm_prefix(self):
         prefix = Path(self.tmp.name) / "npm-global"
@@ -455,6 +510,62 @@ class AgentAccessTest(unittest.TestCase):
                 os.environ.pop("ELECTRICAL_AGENT_HOME", None)
             else:
                 os.environ["ELECTRICAL_AGENT_HOME"] = old_home
+
+
+_PROBE_ENV_KEYS = (
+    "PATH",
+    "HOME",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "ELECTRICAL_AGENT_HOME",
+    "ELECTRICAL_START_MENU_DIRS",
+    "ELECTRICAL_INSTALL_ROOTS",
+    "ELECTRICAL_AGENT_BIN_CODEX",
+    "ELECTRICAL_AGENT_BIN_WORKBUDDY",
+    "ELECTRICAL_AGENT_BIN_DOUBAO",
+    "NPM_CONFIG_PREFIX",
+    "npm_config_prefix",
+)
+
+
+def _isolate_agent_probe(tmp_name: str, home: Path) -> dict:
+    saved = {key: os.environ.get(key) for key in _PROBE_ENV_KEYS}
+    empty_bin = Path(tmp_name) / "empty-bin"
+    empty_menu = Path(tmp_name) / "empty-menu"
+    empty_roots = Path(tmp_name) / "empty-roots"
+    empty_bin.mkdir(exist_ok=True)
+    empty_menu.mkdir(exist_ok=True)
+    empty_roots.mkdir(exist_ok=True)
+    os.environ["PATH"] = str(empty_bin)
+    os.environ["HOME"] = str(home)
+    os.environ["USERPROFILE"] = str(home)
+    os.environ["ELECTRICAL_AGENT_HOME"] = str(home)
+    os.environ["ELECTRICAL_START_MENU_DIRS"] = str(empty_menu)
+    os.environ["ELECTRICAL_INSTALL_ROOTS"] = str(empty_roots)
+    for key in (
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "ELECTRICAL_AGENT_BIN_CODEX",
+        "ELECTRICAL_AGENT_BIN_WORKBUDDY",
+        "ELECTRICAL_AGENT_BIN_DOUBAO",
+        "NPM_CONFIG_PREFIX",
+        "npm_config_prefix",
+    ):
+        os.environ.pop(key, None)
+    from core import agent_launch
+    agent_launch._NPM_PREFIX = ""
+    return saved
+
+
+def _restore_agent_probe(saved: dict) -> None:
+    for key, value in saved.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+    from core import agent_launch
+    agent_launch._NPM_PREFIX = ""
 
 
 if __name__ == "__main__":

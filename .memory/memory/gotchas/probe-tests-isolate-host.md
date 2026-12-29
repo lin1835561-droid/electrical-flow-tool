@@ -1,0 +1,1 @@
+find_agent 仍按 PATH、开始菜单、安装目录和 npm prefix 查找真实程序。断言找不到 WorkBuddy、或只认测试 npmrc prefix 的测试，要自己清空 PATH、开始菜单、安装根和 HOME，不能依赖开发机没装 Codex/WorkBuddy。

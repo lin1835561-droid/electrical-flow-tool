@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 
 from core.parts_check import check_parts
 from core.parts_draft import draft_parts, load_rules
-from core.parts_export import draft_to_csv
+from core.parts_export import draft_to_csv, write_csv
 from core.parts_library import load_library
 
 
@@ -71,7 +71,7 @@ def cmd_export(args) -> int:
         raise SystemExit("export 需要 --draft 或 --flow")
     csv_text = draft_to_csv(draft)
     if args.output:
-        Path(args.output).write_text(csv_text, encoding="utf-8")
+        write_csv(args.output, csv_text)
     else:
         sys.stdout.write(csv_text)
     return 0

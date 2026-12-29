@@ -1,0 +1,1 @@
+tools/agent_mcp.py 和 serve_stdio 启动时把 stdin/stdout/stderr 设成 UTF-8。Windows 默认 GBK 时，中文 JSON-RPC 不能依赖调用方再配 PYTHONUTF8 或 PYTHONIOENCODING。HTTP MCP 走 Flask JSON，不经过这套 stdio 编码。

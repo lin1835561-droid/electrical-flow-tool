@@ -1,0 +1,20 @@
+{
+  "anchors": [
+    "tools/agent_mcp.py",
+    "core/agent_mcp.py"
+  ],
+  "body_path": "memory/gotchas/mcp-stdio-utf-8.md",
+  "content_hash": "sha256:b7c8d689283869fdfcb0a601229683f9ea334fb75a0ef0d412660d6afd98763d",
+  "created_at": "2026-12-29T06:38:13+00:00",
+  "evidence": [],
+  "id": "gotcha.mcp-stdio-utf-8",
+  "source": {
+    "kind": "agent",
+    "task": "Fix Windows CSV newlines, MCP UTF-8 stdio, and host-install test isolation"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "MCP stdio 自己固定 UTF-8",
+  "type": "gotcha",
+  "updated_at": "2026-12-29T06:38:13+00:00"
+}
