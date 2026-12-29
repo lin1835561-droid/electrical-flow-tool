@@ -1,0 +1,1 @@
+write_flowchart、patch_flowchart 和工作窗口画图都必须 confirmed=true。用户没说开始画时，程序拒绝写入。

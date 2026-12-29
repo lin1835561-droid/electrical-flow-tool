@@ -16,6 +16,7 @@
         <button class="header-btn" id="btn-parts-work" onclick="openAgentPanel()">开始要料</button>
         <!-- 流程体检（phase3-update2-022）：只查图纸自身的逻辑一致性，不依赖器件库 -->
         <button class="header-btn" id="btn-health" onclick="openHealthPanel()">流程体检</button>
+        <button class="header-btn" id="btn-restore-backup" onclick="restoreLastBackup()">切回上次自动备份</button>
         <button class="header-btn" id="btn-new" onclick="newBlankProject()">新建</button>
         <button class="header-btn" id="btn-open" onclick="openProjectFile()">打开…</button>
         <button class="header-btn" id="btn-save" onclick="saveOpenedProject()">保存</button>
@@ -353,12 +354,20 @@
   <div id="agent-panel">
     <div class="agent-dialog">
       <div class="agent-header">
-        <span class="agent-title">要料工作</span>
+        <span class="agent-title">工作窗口</span>
         <div class="agent-actions">
           <button type="button" class="btn-agent-close" id="btn-agent-close" onclick="closeAgentPanel()">关闭</button>
         </div>
       </div>
-      <div class="agent-start">
+      <div class="agent-mode">
+        <button type="button" class="btn-agent-mode active" id="btn-mode-parts" onclick="switchAgentMode('parts')">要料</button>
+        <button type="button" class="btn-agent-mode" id="btn-mode-draw" onclick="switchAgentMode('draw')">口述画流程图</button>
+      </div>
+      <div class="agent-draw" id="agent-draw-box" style="display:none;">
+        <textarea id="agent-draw-text" rows="4" placeholder="把设备动作说完或写完，先不要画。确认后再点开始画。"></textarea>
+        <button type="button" class="btn-agent-start" id="btn-agent-draw" onclick="confirmDrawFlow()">确认开始画</button>
+      </div>
+      <div class="agent-start" id="agent-parts-box">
         <label for="agent-lib-dir">器件库路径</label>
         <input type="text" id="agent-lib-dir" placeholder="留空则用环境变量或本机默认库" />
         <label for="agent-choice">接入方式</label>
@@ -391,5 +400,6 @@
        依赖它的 nodes / selectedNodeId / findNode / setStatus / showToast。 -->
   <script src="/static/js/graph-view.js"></script>
   <script src="/static/js/agent-panel.js"></script>
+  <script src="/static/js/canvas-sync.js"></script>
 </body>
 </html>

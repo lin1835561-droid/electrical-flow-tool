@@ -6,10 +6,11 @@
     "static/js/agent-panel.js",
     "docs/AGENT_ACCESS.md",
     "tools/agent_mcp.py",
-    "core/agent_mcp.py"
+    "core/agent_mcp.py",
+    "core/flow_draw.py"
   ],
   "body_path": "memory/features/agent-access.md",
-  "content_hash": "sha256:2f25ee43bec3bc68997082ba9f7d8e7f16e8234963e863eb3745808494dff0b0",
+  "content_hash": "sha256:1b02415752ec41430694676ac5034140cb90a08d79f7472fbb4e4f7d0bb96d10",
   "created_at": "2026-12-18T09:12:35+00:00",
   "evidence": [],
   "id": "feature.agent-access",
@@ -22,5 +23,5 @@
   "tags": [],
   "title": "Agent 接入要料",
   "type": "feature",
-  "updated_at": "2026-12-29T06:39:02+00:00"
+  "updated_at": "2026-12-29T07:36:27+00:00"
 }

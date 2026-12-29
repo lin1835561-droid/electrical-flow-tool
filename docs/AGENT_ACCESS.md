@@ -1,17 +1,28 @@
-# 要料工作的 Agent 接入
+# 流程图与要料的 Agent 接入
 
-Schema 仍是 **v1.18**。本文件说明工程师怎么在软件里启动要料，以及任意 Agent 怎么接入。点数和要料口径仍以 `PHASE4-INTEGRATION.md`、`SCHEMA.md`、`PHASE4_IO_BOM_SPEC.md` 为准。
+Schema 仍是 **v1.18**。本文件说明工程师怎么口述画流程图、怎么启动要料，以及任意 Agent 怎么接入。点数和要料口径仍以 `PHASE4-INTEGRATION.md`、`SCHEMA.md`、`PHASE4_IO_BOM_SPEC.md` 为准。
 
-架构保持：数据契约 + 元器件库适配 + 专家规格 + 工具接入层（本机 HTTP / MCP）+ 程序侧校验。不绑定某一个 Agent。
+架构保持：数据契约 + 元器件库适配 + 专家规格 + 工具接入层（本机 HTTP / MCP）+ 程序侧校验。不绑定某一个 Agent。程序负责备份、排版、写画布和体检；Agent 负责听懂口述、决定节点和提问。
 
-## 工程师怎么用
+## 口述画流程图
+
+1. 工程师在 WorkBuddy 等已接入本系统 MCP 的 Agent 里，或在软件工作窗口切到 **口述画流程图**，把设备动作说完或写完。
+2. **等工程师明确确认「开始画」之后，Agent 才动笔。** 确认前不许改画布。
+3. 动笔前系统把当前工程完整快照到 `data/backups/`，复用现有备份。然后规整节点，按上下游分层、并行分支左右展开，写好 `canvas` 坐标，避免卡片重叠。
+4. 口述里能确定的部分先全部画出来。缺的信息（气缸单/双电控、检测开关、回原顺序、PLC 品牌、加热参数等）由体检按同类打包列出，不要缺一个字段问一轮。
+5. 工程师答完后，Agent 用增量修改补到当前画布，直到体检通过。随后可以直接 `attach`，进入现有五步要料。
+6. 网页会轮询画布版本。后端被 Agent 改过之后自动刷新；正在拖节点、拉线或编辑输入框时不覆盖。顶栏 **切回上次自动备份** 可找回被覆盖前的工程，恢复前也会再备份一次。
+
+工作窗口画图时用大白话短句说明画了多少步、备份在哪里、还缺哪些信息，不把原始 JSON 当作给人看的主要内容。
+
+## 工程师怎么启动要料
 
 1. 打开电气流程工具，点顶栏 **开始要料**，再点 **启动**。
 2. 不必另写提示词，也不必自己敲 `draft` / `check` / `export`。
 3. 窗口用短句显示现在做到哪一步、这一步要做什么、器件库在哪、还有什么没定、任务有没有交出去。完整资料留给 Agent，不作为给人看的主要内容。
 4. Agent 提问时，在同一窗口回复。
 
-器件库路径可留空：先看 `ELECTRICAL_PARTS_LIB_DIR`，再看本机默认目录，最后才用仓库测试库。启动和接入都不改 `data/nodes.json`。
+器件库路径可留空：先看 `ELECTRICAL_PARTS_LIB_DIR`，再看本机默认目录，最后才用仓库测试库。要料启动和接入都不改 `data/nodes.json`。画图写入会改当前画布，但测试必须用临时目录，不能动仓库里的 `data/nodes.json`、`data/project.json`、`data/devices.json`。
 
 选 Codex、WorkBuddy 或豆包工作后点启动，系统会先写出当前环节任务，再尽量把这份任务交给所选 Agent。任务至少包括：当前环节、该环节规则、当前流程图、器件库位置、上一环节交接的已确认结果和未解决问题。只打开那个软件不算把任务交出去。
 
@@ -41,10 +52,18 @@ HTTP（Flask，默认 `http://127.0.0.1:5000`）：
 | POST | `/api/agent/reply` | 工程师回复 |
 | GET | `/api/agent/parts?q=` | 查当前器件库 |
 | POST | `/api/agent/mcp` | MCP JSON-RPC（HTTP） |
+| GET | `/api/flow/spec` | 画图规范与示例 |
+| POST | `/api/flow/write` | 确认后整张写入当前画布 |
+| POST | `/api/flow/patch` | 确认后增量改节点、连线和项目信息 |
+| GET | `/api/flow/check` | 体检与按类别归纳的待补清单 |
+| POST | `/api/flow/draw-from-text` | 工作窗口确认后按口述画图 |
+| GET | `/api/canvas/revision` | 画布版本，供网页判断要不要刷新 |
+| GET | `/api/backups` | 最近自动备份 |
+| POST | `/api/backups/restore` | 切回指定或最近一份备份 |
 
-MCP stdio：`python tools/agent_mcp.py`。工具：`attach`、`get_current_stage`、`get_stage_context`、`search_parts`、`ask_user`、`submit_stage_output`。
+MCP stdio：`python tools/agent_mcp.py`。要料工具：`attach`、`get_current_stage`、`get_stage_context`、`search_parts`、`ask_user`、`submit_stage_output`。画图工具：`get_flow_spec`、`write_flowchart`、`patch_flowchart`、`check_flowchart`。`initialize` 的说明写明两套入口，由 Agent 按用户意图选择；用户确认前严禁改画布。
 
-接入后 Agent 必须拿到：当前环节、本环节规则、当前流程图、器件库位置、上一环节交接。编码只从当前库查，禁止编造。
+接入后 Agent 必须拿到：当前环节、本环节规则、当前流程图、器件库位置、上一环节交接。编码只从当前库查，禁止编造。画图时先取 `get_flow_spec`，按 Schema v1.18 写节点类型、分支/汇合、动作/检测、加热、伺服带刹车、单独破真空和报警提示角色。
 
 ## 五个环节
 
@@ -80,7 +99,8 @@ WorkBuddy：从开始菜单快捷方式和常见安装目录查找，包括安�
 |------|------|
 | 系统窗口 / API | 自动化测试：能启动、能用短句看到当前环节、能回复。判断环节由测试里的 API 提交完成，程序不代做 |
 | 把任务交给本机进程 | 自动化测试用仓库里的假 Agent 进程：启动后任务被交出去，54 步图能走完判断环节并导出 |
-| MCP stdio / HTTP | 自动化测试通过。`attach` 返回当前环节任务 |
+| MCP stdio / HTTP | 自动化测试通过。`attach` 返回当前环节任务。画图规范、确认后写入、备份排版、增量修改、体检和 UTF-8 也有自动化测试 |
+| 口述画流程图 | 自动化测试：未确认不改画布；确认后先备份再排版且卡片不重叠；工作窗口短句不回原始 JSON |
 | Codex CLI 把任务交出去 | 未在用户电脑验证。用户电脑上的 Codex 会因配置解析失败而起不来，窗口应显示原文。不改用户配置 |
 | Codex 对话界面是否展示工具上下文 | 未在用户电脑验证 |
 | WorkBuddy | 未在用户电脑验证。检测会查开始菜单和常见安装目录。桌面端不能自动收任务 |

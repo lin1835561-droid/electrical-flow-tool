@@ -73,7 +73,7 @@ def _prune_backups() -> None:
             pass
 
 
-def _snapshot_current() -> str:
+def snapshot_current() -> str:
     """把当前工程整体快照到 data/backups/，返回文件名；失败返回空串（不阻断导入）。"""
     try:
         view = assemble_project()
@@ -83,13 +83,89 @@ def _snapshot_current() -> str:
 
         directory = _backup_dir()
         os.makedirs(directory, exist_ok=True)
-        with open(os.path.join(directory, name), "w", encoding="utf-8") as fh:
+        path = os.path.join(directory, name)
+        if os.path.exists(path):
+            name = _safe_name(project.get("name")) + "_" + stamp + "-" + str(int(time.time() * 1000) % 1000) + ".json"
+            path = os.path.join(directory, name)
+        with open(path, "w", encoding="utf-8") as fh:
             json.dump(view, fh, ensure_ascii=False, indent=2)
 
         _prune_backups()
         return name
     except Exception:
         return ""
+
+
+def _snapshot_current() -> str:
+    return snapshot_current()
+
+
+def list_backups() -> list[dict[str, Any]]:
+    directory = _backup_dir()
+    items: list[dict[str, Any]] = []
+    try:
+        names = [name for name in os.listdir(directory) if name.lower().endswith(".json")]
+    except OSError:
+        return []
+    names.sort(key=lambda name: os.path.getmtime(os.path.join(directory, name)), reverse=True)
+    for name in names:
+        path = os.path.join(directory, name)
+        entry: dict[str, Any] = {"name": name, "mtime": int(os.path.getmtime(path))}
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                snap = json.load(fh)
+            project = snap.get("project") if isinstance(snap, dict) and isinstance(snap.get("project"), dict) else {}
+            nodes = snap.get("nodes") if isinstance(snap, dict) and isinstance(snap.get("nodes"), list) else []
+            entry["project_name"] = project.get("name") or ""
+            entry["node_count"] = len(nodes)
+        except (OSError, json.JSONDecodeError, TypeError):
+            entry["project_name"] = ""
+            entry["node_count"] = 0
+        items.append(entry)
+    return items
+
+
+def restore_backup(name: str = "") -> dict[str, Any]:
+    """先备份当前工程，再用指定快照覆盖。name 为空则用最近一份。"""
+    backups = list_backups()
+    if not backups:
+        raise ValueError("还没有自动备份可切回。")
+    chosen = name.strip() if isinstance(name, str) else ""
+    if not chosen:
+        chosen = backups[0]["name"]
+    if chosen != os.path.basename(chosen) or not chosen.lower().endswith(".json"):
+        raise ValueError("备份名不合法。")
+    path = os.path.join(_backup_dir(), chosen)
+    if not os.path.isfile(path):
+        raise ValueError("找不到这份备份。")
+    with open(path, "r", encoding="utf-8") as fh:
+        payload = json.load(fh)
+    if not isinstance(payload, dict) or not isinstance(payload.get("nodes"), list):
+        raise ValueError("备份文件结构不对。")
+
+    backup_name = snapshot_current()
+    imported_nodes = _collect_nodes(payload.get("nodes") or [])
+    save_nodes(imported_nodes)
+    raw_devices = payload.get("devices") if isinstance(payload.get("devices"), list) else []
+    save_devices([d for d in raw_devices if isinstance(d, dict)])
+    file_view = load_project_file()
+    raw_project = payload.get("project") if isinstance(payload.get("project"), dict) else {}
+    file_view["project"] = raw_project
+    file_view["schema_version"] = SCHEMA_VERSION
+    if isinstance(payload.get("manual_additions"), list):
+        file_view["manual_additions"] = payload["manual_additions"]
+    save_project_file(file_view)
+    try:
+        from core.flow_draw import bump_canvas_revision
+        bump_canvas_revision("flow")
+    except Exception:
+        pass
+    return {
+        "ok": True,
+        "restored": chosen,
+        "backup": backup_name,
+        "project": assemble_project(),
+    }
 
 
 # ---------------------------------------------------------------- 导入
@@ -146,7 +222,7 @@ def import_project():
         return jsonify({"error": "project 必须是对象"}), 400
 
     # 1) 先备份（破坏性操作前留退路）
-    backup_name = _snapshot_current()
+    backup_name = snapshot_current()
 
     # 2) 节点：整体覆盖
     imported_nodes = _collect_nodes(raw_nodes)
@@ -163,6 +239,11 @@ def import_project():
     if isinstance(payload.get("manual_additions"), list):
         file_view["manual_additions"] = payload["manual_additions"]
     save_project_file(file_view)
+    try:
+        from core.flow_draw import bump_canvas_revision
+        bump_canvas_revision("flow")
+    except Exception:
+        pass
 
     return jsonify({
         "ok": True,

@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:295913ca7f690d95c67e4d552356914b67309376d25b83e89d0246fa2f286a43",
+  "created_at": "2026-12-29T07:34:44+00:00",
+  "from": "decision.untitled",
+  "id": "rel.decision-untitled-affects-feature-agent-access",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.agent-access",
+  "updated_at": "2026-12-29T07:34:44+00:00"
+}
