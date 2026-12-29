@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 from core.parts_adapters import parse_markdown, parse_markdown_file
 from core.parts_check import check_parts
 from core.parts_draft import draft_parts, load_rules
+from core.parts_export import draft_to_csv, write_csv
 from core.parts_library import load_library
 from core.schema import SCHEMA_VERSION, count_linked_executor_io
 
@@ -316,6 +317,32 @@ class ApiAndCliTest(unittest.TestCase):
             raw = csv_path.read_bytes()
             self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))
             self.assertIn("初估·待画图反推".encode("utf-8"), raw)
+            _assert_csv_single_newlines(self, raw)
+
+    def test_csv_newlines_stay_single_under_windows_text_mode(self):
+        flow = _flow()
+        library = load_library(FIXTURE_LIB)
+        draft = draft_parts(flow, library, RULES, RESOLVED)
+        csv_text = draft_to_csv(draft)
+        self.assertNotIn("\r", csv_text)
+        windows_bytes = csv_text.replace("\n", "\r\n").encode("utf-8")
+        _assert_csv_single_newlines(self, windows_bytes)
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = Path(tmp) / "parts_list.csv"
+            write_csv(csv_path, csv_text)
+            raw = csv_path.read_bytes()
+            _assert_csv_single_newlines(self, raw)
+            self.assertEqual(raw, csv_text.encode("utf-8"))
+
+
+def _assert_csv_single_newlines(test: unittest.TestCase, raw: bytes) -> None:
+    test.assertNotIn(b"\r\r\n", raw)
+    test.assertNotIn(b"\r\r", raw)
+    text = raw.decode("utf-8-sig")
+    rows = [line for line in text.splitlines() if line != ""]
+    test.assertGreater(len(rows), 1)
+    test.assertEqual(len(text.splitlines()), len(rows))
+    test.assertFalse(any(not line.strip() for line in text.splitlines()))
 
 
 if __name__ == "__main__":

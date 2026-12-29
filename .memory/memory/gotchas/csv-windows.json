@@ -1,0 +1,21 @@
+{
+  "anchors": [
+    "core/parts_export.py",
+    "core/agent_session.py",
+    "tools/parts_list.py"
+  ],
+  "body_path": "memory/gotchas/csv-windows.md",
+  "content_hash": "sha256:5a45639eb3646f227ea547b00a8be4b17187377a61598ebd9c637a629ea1ce25",
+  "created_at": "2026-12-29T06:38:13+00:00",
+  "evidence": [],
+  "id": "gotcha.csv-windows",
+  "source": {
+    "kind": "agent",
+    "task": "Fix Windows CSV newlines, MCP UTF-8 stdio, and host-install test isolation"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "CSV 行尾不能再被 Windows 文本模式加倍",
+  "type": "gotcha",
+  "updated_at": "2026-12-29T06:38:13+00:00"
+}

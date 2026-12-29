@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import csv
 import io
-from typing import Any
+from pathlib import Path
+from typing import Any, Union
 
 CSV_COLUMNS = ("分类", "物料编码", "物料名称", "型号", "数量", "选型依据", "状态", "初估标记")
 
@@ -22,7 +23,7 @@ def draft_rows(draft: dict[str, Any]) -> list[dict[str, Any]]:
 
 def draft_to_csv(draft: dict[str, Any]) -> str:
     buffer = io.StringIO()
-    writer = csv.writer(buffer)
+    writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(CSV_COLUMNS)
     for line in draft_rows(draft):
         qty = line.get("qty")
@@ -38,3 +39,7 @@ def draft_to_csv(draft: dict[str, Any]) -> str:
             line.get("estimate_mark") or "",
         ])
     return "\ufeff" + buffer.getvalue()
+
+
+def write_csv(path: Union[str, Path], text: str) -> None:
+    Path(path).write_bytes(text.encode("utf-8"))

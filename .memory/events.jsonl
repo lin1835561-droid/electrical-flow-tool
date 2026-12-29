@@ -86,3 +86,8 @@
 {"actor":"agent","event":"memory.updated","id":"decision.local-agent-access","timestamp":"2026-12-29T03:56:56+00:00"}
 {"actor":"agent","event":"memory.updated","id":"gotcha.local-agents-unverified","timestamp":"2026-12-29T03:56:56+00:00"}
 {"actor":"agent","event":"memory.updated","id":"decision.launch-hands-task","timestamp":"2026-12-29T03:58:27+00:00"}
+{"actor":"agent","event":"memory.created","id":"gotcha.csv-windows","timestamp":"2026-12-29T06:38:13+00:00"}
+{"actor":"agent","event":"memory.created","id":"gotcha.mcp-stdio-utf-8","timestamp":"2026-12-29T06:38:13+00:00"}
+{"actor":"agent","event":"memory.created","id":"gotcha.probe-tests-isolate-host","timestamp":"2026-12-29T06:38:13+00:00"}
+{"actor":"agent","event":"memory.updated","id":"feature.parts-request-list","timestamp":"2026-12-29T06:39:02+00:00"}
+{"actor":"agent","event":"memory.updated","id":"feature.agent-access","timestamp":"2026-12-29T06:39:02+00:00"}

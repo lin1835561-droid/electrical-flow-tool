@@ -4,10 +4,11 @@
     "core/parts_check.py",
     "core/parts_rules.default.json",
     "docs/PHASE4_IO_BOM_SPEC.md",
-    "tools/parts_list.py"
+    "tools/parts_list.py",
+    "core/parts_export.py"
   ],
   "body_path": "memory/features/parts-request-list.md",
-  "content_hash": "sha256:0d7d4c5b08f1d4c0dd1c393ccec4fa26ccf598a17111e0b4dcf3bcdec5277f2f",
+  "content_hash": "sha256:37654f32c8f2bb0208a1971ff628caf89803ee02a21bb2e95e2e1842190921e4",
   "created_at": "2026-10-15T08:10:22+00:00",
   "evidence": [],
   "id": "feature.parts-request-list",
@@ -20,5 +21,5 @@
   "tags": [],
   "title": "请购清单",
   "type": "feature",
-  "updated_at": "2026-12-18T08:19:55+00:00"
+  "updated_at": "2026-12-29T06:39:02+00:00"
 }

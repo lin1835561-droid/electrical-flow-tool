@@ -20,7 +20,7 @@ from core.agent_task import build_task, plain_brief
 from core.data_store import assemble_project
 from core.parts_check import check_parts
 from core.parts_draft import draft_parts, load_rules
-from core.parts_export import draft_to_csv
+from core.parts_export import draft_to_csv, write_csv
 from core.parts_library import load_library
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -338,7 +338,7 @@ def _run_script_if_needed(session: dict[str, Any]) -> None:
             csv_path = work / "parts_list.csv"
             _write_json(draft_path, draft)
             _write_json(check_path, report)
-            csv_path.write_text(csv_text, encoding="utf-8")
+            write_csv(csv_path, csv_text)
             session.setdefault("outputs", {})["draft"] = draft
             session["outputs"]["check"] = report
             session["result_paths"]["draft"] = str(draft_path)

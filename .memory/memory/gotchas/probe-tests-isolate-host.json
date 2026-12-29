@@ -1,0 +1,20 @@
+{
+  "anchors": [
+    "tests/test_agent_access.py",
+    "core/agent_launch.py"
+  ],
+  "body_path": "memory/gotchas/probe-tests-isolate-host.md",
+  "content_hash": "sha256:9254f891a167fa3c66f2db83b59c674357bbff5ccee23ab0534b711e804e25e4",
+  "created_at": "2026-12-29T06:38:13+00:00",
+  "evidence": [],
+  "id": "gotcha.probe-tests-isolate-host",
+  "source": {
+    "kind": "agent",
+    "task": "Fix Windows CSV newlines, MCP UTF-8 stdio, and host-install test isolation"
+  },
+  "status": "active",
+  "tags": [],
+  "title": "探测测试必须隔离本机安装",
+  "type": "gotcha",
+  "updated_at": "2026-12-29T06:38:13+00:00"
+}

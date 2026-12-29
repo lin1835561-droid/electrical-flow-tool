@@ -19,6 +19,17 @@ from core.agent_session import (
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "electrical-flow-tool", "version": "1.0.0"}
 
+
+def force_utf8_stdio() -> None:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if not callable(reconfigure):
+            continue
+        try:
+            reconfigure(encoding="utf-8")
+        except (OSError, ValueError, AttributeError):
+            pass
+
 TOOLS = [
     {
         "name": "attach",
@@ -170,6 +181,7 @@ def _write_message(stdout, message: dict[str, Any], framed: bool) -> None:
 
 
 def serve_stdio() -> None:
+    force_utf8_stdio()
     framed = False
     while True:
         try:
