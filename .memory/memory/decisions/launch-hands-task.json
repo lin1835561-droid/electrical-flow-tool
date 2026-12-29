@@ -5,7 +5,7 @@
     "docs/AGENT_ACCESS.md"
   ],
   "body_path": "memory/decisions/launch-hands-task.md",
-  "content_hash": "sha256:ab0314907ccc3ea47934eb15ea96b70f390c7afd164c0279c21b0d823282b99a",
+  "content_hash": "sha256:aabc967c1bd7704c03a9f665db96172c285662c210bb0612d48dc0a75ec2daf4",
   "created_at": "2026-12-29T03:49:20+00:00",
   "evidence": [],
   "id": "decision.launch-hands-task",
@@ -17,5 +17,5 @@
   "tags": [],
   "title": "启动必须交出当前环节任务",
   "type": "decision",
-  "updated_at": "2026-12-29T03:49:38+00:00"
+  "updated_at": "2026-12-29T03:58:27+00:00"
 }

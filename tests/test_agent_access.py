@@ -300,6 +300,19 @@ class AgentAccessTest(unittest.TestCase):
             else:
                 os.environ["ELECTRICAL_AGENT_OVERRIDE_CMD"] = old
 
+    def test_window_brief_is_plain_language(self):
+        started = self.client.post("/api/agent/start", json={
+            "lib_dir": str(FIXTURE_LIB),
+            "flow": self._flow54(),
+            "agent_name": "api",
+        })
+        self.assertEqual(started.status_code, 200, started.get_json())
+        brief = "\n".join(started.get_json().get("brief") or [])
+        self.assertIn("初看流程图", brief)
+        self.assertIn("器件库", brief)
+        self.assertNotIn('"rules"', brief)
+        self.assertNotIn('"node_count"', brief)
+
     def test_missing_local_agent_keeps_system_window(self):
         started = self.client.post("/api/agent/start", json={
             "lib_dir": str(FIXTURE_LIB),
@@ -311,6 +324,9 @@ class AgentAccessTest(unittest.TestCase):
         launch = body["launch"]
         self.assertFalse(launch.get("task_handed"))
         self.assertTrue(launch.get("remaining_setup"))
+        brief = "\n".join(body.get("brief") or [])
+        self.assertIn("没有找到豆包工作", brief)
+        self.assertNotIn("已经接入", brief)
         self.assertEqual(body["stage"], 1)
         self.assertEqual(body["task"]["flow"]["node_count"], 54)
         asked = self.client.post("/api/agent/ask", json={"question": "还要等多久？"})
@@ -321,23 +337,120 @@ class AgentAccessTest(unittest.TestCase):
         self.assertEqual(context["stage"]["id"], 1)
         self.assertTrue(context["rules"])
 
-    def test_workbuddy_mcp_is_written_to_user_config(self):
+    def test_workbuddy_mcp_is_not_written_when_program_missing(self):
         home = Path(self.tmp.name) / "home"
         home.mkdir()
         old_home = os.environ.get("ELECTRICAL_AGENT_HOME")
         os.environ["ELECTRICAL_AGENT_HOME"] = str(home)
         try:
-            from core.agent_launch import configure_agent
+            from core.agent_launch import configure_agent, find_agent
+            self.assertEqual(find_agent("workbuddy"), "")
             result = configure_agent("workbuddy")
-            cfg = home / ".workbuddy" / "mcp.json"
-            self.assertTrue(cfg.exists())
-            data = json.loads(cfg.read_text(encoding="utf-8"))
-            server = data["mcpServers"]["electrical-flow"]
-            self.assertTrue(server["command"])
-            self.assertTrue(server["args"][0].endswith("agent_mcp.py"))
-            self.assertTrue(any("信任" in item for item in result["remaining_setup"]))
+            self.assertFalse((home / ".workbuddy" / "mcp.json").exists())
+            self.assertTrue(any("没有找到WorkBuddy" in item for item in result["remaining_setup"]))
             self.assertFalse((ROOT / ".workbuddy" / "mcp.json").exists())
         finally:
+            if old_home is None:
+                os.environ.pop("ELECTRICAL_AGENT_HOME", None)
+            else:
+                os.environ["ELECTRICAL_AGENT_HOME"] = old_home
+
+    def test_finds_workbuddy_from_shortcut_and_install_folder(self):
+        install = Path(self.tmp.name) / "apps" / "WorkBuddyAI"
+        install.mkdir(parents=True)
+        exe = install / "WorkBuddy.exe"
+        exe.write_bytes(b"")
+        menu = Path(self.tmp.name) / "startmenu"
+        menu.mkdir()
+        (menu / "WorkBuddy.lnk").write_bytes(("shortcut " + str(exe)).encode("utf-16le"))
+        old_menu = os.environ.get("ELECTRICAL_START_MENU_DIRS")
+        old_roots = os.environ.get("ELECTRICAL_INSTALL_ROOTS")
+        os.environ["ELECTRICAL_START_MENU_DIRS"] = str(menu)
+        os.environ["ELECTRICAL_INSTALL_ROOTS"] = str(Path(self.tmp.name) / "apps")
+        try:
+            from core.agent_launch import find_agent
+            found = find_agent("workbuddy")
+            self.assertEqual(Path(found).resolve(), exe.resolve())
+        finally:
+            if old_menu is None:
+                os.environ.pop("ELECTRICAL_START_MENU_DIRS", None)
+            else:
+                os.environ["ELECTRICAL_START_MENU_DIRS"] = old_menu
+            if old_roots is None:
+                os.environ.pop("ELECTRICAL_INSTALL_ROOTS", None)
+            else:
+                os.environ["ELECTRICAL_INSTALL_ROOTS"] = old_roots
+
+    def test_finds_codex_from_npmrc_prefix(self):
+        prefix = Path(self.tmp.name) / "npm-from-rc"
+        prefix.mkdir()
+        (prefix / "codex.cmd").write_text("#!/bin/sh\n", encoding="utf-8")
+        home = Path(self.tmp.name) / "home"
+        home.mkdir()
+        (home / ".npmrc").write_text(f"prefix={prefix}\n", encoding="utf-8")
+        old_home = os.environ.get("ELECTRICAL_AGENT_HOME")
+        old_prefix = os.environ.get("NPM_CONFIG_PREFIX")
+        os.environ["ELECTRICAL_AGENT_HOME"] = str(home)
+        os.environ.pop("NPM_CONFIG_PREFIX", None)
+        try:
+            from core.agent_launch import find_agent
+            found = find_agent("codex")
+            self.assertEqual(Path(found).resolve(), (prefix / "codex.cmd").resolve())
+        finally:
+            if old_home is None:
+                os.environ.pop("ELECTRICAL_AGENT_HOME", None)
+            else:
+                os.environ["ELECTRICAL_AGENT_HOME"] = old_home
+            if old_prefix is None:
+                os.environ.pop("NPM_CONFIG_PREFIX", None)
+            else:
+                os.environ["NPM_CONFIG_PREFIX"] = old_prefix
+
+    def test_finds_codex_from_npm_prefix(self):
+        prefix = Path(self.tmp.name) / "npm-global"
+        prefix.mkdir()
+        cmd = prefix / "codex.cmd"
+        cmd.write_text("#!/bin/sh\n", encoding="utf-8")
+        old = os.environ.get("NPM_CONFIG_PREFIX")
+        os.environ["NPM_CONFIG_PREFIX"] = str(prefix)
+        try:
+            from core.agent_launch import find_agent
+            found = find_agent("codex")
+            self.assertEqual(Path(found).name, "codex.cmd")
+        finally:
+            if old is None:
+                os.environ.pop("NPM_CONFIG_PREFIX", None)
+            else:
+                os.environ["NPM_CONFIG_PREFIX"] = old
+
+    def test_codex_config_error_is_shown_not_only_login(self):
+        fake = ROOT / "tests" / "fixtures" / "fake_codex_fail.py"
+        home = Path(self.tmp.name) / "home"
+        home.mkdir()
+        old_bin = os.environ.get("ELECTRICAL_AGENT_BIN_CODEX")
+        old_home = os.environ.get("ELECTRICAL_AGENT_HOME")
+        os.environ["ELECTRICAL_AGENT_BIN_CODEX"] = str(fake)
+        os.environ["ELECTRICAL_AGENT_HOME"] = str(home)
+        try:
+            started = self.client.post("/api/agent/start", json={
+                "lib_dir": str(FIXTURE_LIB),
+                "flow": self._flow54(),
+                "agent_name": "codex",
+            })
+            self.assertEqual(started.status_code, 200, started.get_json())
+            body = started.get_json()
+            launch = body["launch"]
+            self.assertFalse(launch.get("task_handed"), launch)
+            brief = "\n".join(body.get("brief") or [])
+            self.assertIn("unknown variant `audio`", brief)
+            self.assertIn("magpie-desktop-models.json", brief)
+            self.assertNotIn("尚未登录", brief)
+            self.assertFalse((home / ".codex" / "config.toml").exists())
+        finally:
+            if old_bin is None:
+                os.environ.pop("ELECTRICAL_AGENT_BIN_CODEX", None)
+            else:
+                os.environ["ELECTRICAL_AGENT_BIN_CODEX"] = old_bin
             if old_home is None:
                 os.environ.pop("ELECTRICAL_AGENT_HOME", None)
             else:

@@ -16,7 +16,7 @@ from core.agent_stages import (
     next_stage_id,
     stage_info,
 )
-from core.agent_task import build_task
+from core.agent_task import build_task, plain_brief
 from core.data_store import assemble_project
 from core.parts_check import check_parts
 from core.parts_draft import draft_parts, load_rules
@@ -165,6 +165,7 @@ def public_status(session: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         "open_questions": session.get("open_questions") or [],
         "launch": session.get("launch") or {},
         "task": session.get("task") or {},
+        "brief": plain_brief(session),
         "updated_at": session.get("updated_at"),
         "transcript": session.get("transcript") or [],
     }
@@ -196,7 +197,7 @@ def record_agent_output(launch: dict[str, Any], text: Optional[str]) -> dict[str
         if text:
             _log(session, "agent", "Agent 输出", text)
         elif launch:
-            _log(session, "launch", "本机 Agent 启动结果", session["launch"])
+            _log(session, "launch", "本机 Agent 启动结果", "\n".join(plain_brief(session)))
         save_session(session)
         return public_status(session)
 
@@ -279,7 +280,7 @@ def start_session(payload: Optional[dict[str, Any]] = None, *, attach: bool = Fa
             "attach": attach,
         })
         refresh_task(session)
-        _log(session, "task", "当前环节任务", session["task"])
+        _log(session, "task", "当前环节任务", "\n".join(plain_brief(session)))
         save_session(session)
         _run_script_if_needed(session)
         refresh_task(session)
@@ -365,7 +366,7 @@ def _run_script_if_needed(session: dict[str, Any]) -> None:
             "stage": session["stage"],
             "handoff": session["handoff"],
         })
-        _log(session, "task", "当前环节任务", session["task"])
+        _log(session, "task", "当前环节任务", "\n".join(plain_brief(session)))
 
 
 def ask_user(question: str, payload: Optional[dict[str, Any]] = None) -> dict[str, Any]:
@@ -462,7 +463,7 @@ def submit_output(payload: dict[str, Any]) -> dict[str, Any]:
             "stage": session["stage"],
             "handoff": session["handoff"],
         })
-        _log(session, "task", "当前环节任务", session["task"])
+        _log(session, "task", "当前环节任务", "\n".join(plain_brief(session)))
         _run_script_if_needed(session)
         refresh_task(session)
         save_session(session)
@@ -499,8 +500,7 @@ def record_launch(launch: dict[str, Any]) -> dict[str, Any]:
         if launch.get("context_surface"):
             session["context_surface"] = launch["context_surface"]
         refresh_task(session)
-        _log(session, "launch", "尝试启动本机 Agent", session["launch"])
-        _log(session, "task", "当前环节任务", session["task"])
+        _log(session, "launch", "尝试启动本机 Agent", "\n".join(plain_brief(session)))
         save_session(session)
         save_task_files(session)
         return public_status(session)

@@ -53,6 +53,72 @@ def build_task(session: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def plain_brief(session: dict[str, Any]) -> list[str]:
+    task = session.get("task") if isinstance(session.get("task"), dict) else {}
+    info = stage_info(int(session.get("stage") or task.get("stage") or 0))
+    lines = []
+    if not session.get("session_id"):
+        return ["还没开始。你也可以直接让电脑上的 Agent 来做，它会从当前这一步接着干。"]
+    name = info.get("name") or task.get("stage_name") or "要料"
+    stage_id = info.get("id") or task.get("stage")
+    if info.get("key") == "done" or session.get("status") == "done":
+        lines.append("要料已经做完。")
+    else:
+        lines.append(f"现在是第 {stage_id} 步：{name}。")
+    rules = task.get("rules") or info.get("rules") or []
+    if rules and session.get("status") != "done":
+        lines.append("这一步：" + str(rules[0]))
+    flow = task.get("flow") if isinstance(task.get("flow"), dict) else {}
+    if flow.get("node_count"):
+        lines.append(f"当前流程图有 {flow.get('node_count')} 个步骤。")
+    lib_dir = task.get("lib_dir") or session.get("lib_dir")
+    if lib_dir:
+        lines.append(f"器件库在 {lib_dir}。")
+    handoff = task.get("handoff") if isinstance(task.get("handoff"), dict) else {}
+    confirmed = handoff.get("confirmed") or []
+    unresolved = handoff.get("unresolved") or []
+    if confirmed:
+        lines.append(f"上一环节已经定下来 {len(confirmed)} 条。")
+    elif stage_id and int(stage_id) > 1:
+        lines.append("上一环节还没有已经定下来的结果。")
+    if unresolved:
+        first = unresolved[0]
+        question = ""
+        if isinstance(first, dict):
+            question = str(first.get("question") or first.get("reason") or "")
+        extra = f"，例如：{question}" if question else ""
+        lines.append(f"还有 {len(unresolved)} 个问题没解决{extra}。")
+    paths = session.get("result_paths") if isinstance(session.get("result_paths"), dict) else {}
+    if paths.get("csv"):
+        lines.append(f"清单已经导出，文件在 {paths.get('csv')}。")
+    elif paths.get("draft"):
+        lines.append("底稿已经算出来，还没导出最终清单。")
+    launch = session.get("launch") if isinstance(session.get("launch"), dict) else {}
+    if launch.get("agent_id"):
+        label = launch.get("label") or launch.get("agent_id")
+        if launch.get("task_handed"):
+            lines.append(f"当前这一步已经交给 {label}。")
+        else:
+            reason = str(launch.get("reason") or f"还没有把任务交给 {label}。")
+            lines.append(reason if reason.endswith("。") else reason + "。")
+        for item in launch.get("remaining_setup") or []:
+            text = str(item).strip()
+            if text and text not in lines and text not in (launch.get("reason") or ""):
+                lines.append(text if text.endswith("。") else text + "。")
+    if session.get("waiting_for_reply"):
+        questions = session.get("open_questions") or []
+        last = questions[-1] if questions else {}
+        ask = last.get("text") if isinstance(last, dict) else ""
+        lines.append("正在等你回复" + (f"：{ask}" if ask else "") + "。")
+    replies = session.get("user_replies") or []
+    if replies:
+        last_reply = replies[-1]
+        text = last_reply.get("text") if isinstance(last_reply, dict) else str(last_reply)
+        if text:
+            lines.append(f"你已回复：{text}")
+    return lines
+
+
 def task_prompt(task: dict[str, Any]) -> str:
     flow = task.get("flow") if isinstance(task.get("flow"), dict) else {}
     handoff = task.get("handoff") if isinstance(task.get("handoff"), dict) else {}

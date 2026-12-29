@@ -49,7 +49,7 @@ function startPartsWork() {
       }
       const launch = result.data.launch || {};
       if (launch.agent_id && !launch.task_handed) {
-        showToast(launch.reason || "任务还没有交给该 Agent，请看窗口里的剩余步骤", "error");
+        showToast(launch.reason || "任务还没有交出去，请看窗口里还差哪一步", "error");
       } else {
         showToast("要料工作已启动", "ok");
       }
@@ -95,27 +95,16 @@ function renderAgentSession(data) {
     log.innerHTML = "";
     return;
   }
-  const waitText = data.waiting_for_reply ? "等待回复" : "不等待回复";
-  const paths = data.result_paths || {};
-  const pathText = paths.csv || paths.draft || paths.check || "尚无结果文件";
-  statusEl.textContent = "当前环节：" + (data.stage_name || "") + "（第 " + data.stage + " 步） · " + waitText + " · 结果：" + pathText;
+  const brief = data.brief || [];
+  statusEl.textContent = brief[0] || ("现在是第 " + data.stage + " 步：" + (data.stage_name || "") + "。");
   if (meta) {
     meta.dataset.locked = "1";
-    const launch = data.launch || {};
-    const surface = data.context_surface === "agent" ? "在 Agent 软件中交互" : "在本窗口显示上下文";
-    const launchText = launch.reason ? (" · " + launch.reason) : "";
-    const handed = launch.task_handed ? " · 任务已交给 Agent" : (launch.agent_id ? " · 任务尚未交给 Agent" : "");
-    const remain = (launch.remaining_setup && launch.remaining_setup.length)
-      ? (" · 还差：" + launch.remaining_setup.join("；"))
-      : "";
-    meta.textContent = "接入：" + (data.agent_name || data.mode || "") + " · " + surface + launchText + handed + remain;
+    const waitText = data.waiting_for_reply ? "正在等你回复。" : "现在不用回复。";
+    meta.textContent = waitText + "下面是这一步要做的事。";
   }
-  const rows = data.transcript || [];
-  log.innerHTML = rows.map(function (item) {
-    const detail = item.detail == null ? "" : (typeof item.detail === "string" ? item.detail : JSON.stringify(item.detail, null, 2));
-    return "<div class=\"agent-log-item\"><div class=\"agent-log-title\">" +
-      escapeHtml(item.title || item.kind || "") +
-      "</div><pre class=\"agent-log-detail\">" + escapeHtml(detail) + "</pre></div>";
+  const lines = brief.length > 1 ? brief.slice(1) : (brief.length ? brief : ["这一步的说明还没写出来。"]);
+  log.innerHTML = lines.map(function (line) {
+    return "<div class=\"agent-log-item\"><div class=\"agent-log-title\">" + escapeHtml(line) + "</div></div>";
   }).join("");
   log.scrollTop = log.scrollHeight;
 }
