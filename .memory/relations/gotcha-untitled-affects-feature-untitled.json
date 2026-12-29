@@ -1,0 +1,11 @@
+{
+  "confidence": "high",
+  "content_hash": "sha256:15f588afdc2c1b25025683bda2da979935e8242b342f77b741f1fa21374ffacd",
+  "created_at": "2026-12-29T07:36:27+00:00",
+  "from": "gotcha.untitled",
+  "id": "rel.gotcha-untitled-affects-feature-untitled",
+  "predicate": "affects",
+  "status": "active",
+  "to": "feature.untitled",
+  "updated_at": "2026-12-29T07:36:27+00:00"
+}

@@ -91,3 +91,14 @@
 {"actor":"agent","event":"memory.created","id":"gotcha.probe-tests-isolate-host","timestamp":"2026-12-29T06:38:13+00:00"}
 {"actor":"agent","event":"memory.updated","id":"feature.parts-request-list","timestamp":"2026-12-29T06:39:02+00:00"}
 {"actor":"agent","event":"memory.updated","id":"feature.agent-access","timestamp":"2026-12-29T06:39:02+00:00"}
+{"actor":"agent","event":"memory.updated","id":"feature.agent-access","timestamp":"2026-12-29T07:34:44+00:00"}
+{"actor":"agent","event":"memory.created","id":"feature.untitled","timestamp":"2026-12-29T07:34:44+00:00"}
+{"actor":"agent","event":"memory.created","id":"decision.untitled","timestamp":"2026-12-29T07:34:44+00:00"}
+{"actor":"agent","event":"relation.created","relation_id":"rel.decision-untitled-affects-feature-agent-access","timestamp":"2026-12-29T07:34:44+00:00"}
+{"actor":"agent","event":"memory.created","id":"gotcha.untitled","timestamp":"2026-12-29T07:34:44+00:00"}
+{"actor":"agent","event":"memory.updated","id":"feature.untitled","timestamp":"2026-12-29T07:36:27+00:00"}
+{"actor":"agent","event":"memory.updated","id":"decision.untitled","timestamp":"2026-12-29T07:36:27+00:00"}
+{"actor":"agent","event":"relation.created","relation_id":"rel.decision-untitled-affects-feature-untitled","timestamp":"2026-12-29T07:36:27+00:00"}
+{"actor":"agent","event":"memory.updated","id":"gotcha.untitled","timestamp":"2026-12-29T07:36:27+00:00"}
+{"actor":"agent","event":"relation.created","relation_id":"rel.gotcha-untitled-affects-feature-untitled","timestamp":"2026-12-29T07:36:27+00:00"}
+{"actor":"agent","event":"memory.updated","id":"feature.agent-access","timestamp":"2026-12-29T07:36:27+00:00"}

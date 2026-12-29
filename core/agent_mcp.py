@@ -15,6 +15,7 @@ from core.agent_session import (
     stage_context,
     submit_output,
 )
+from core.flow_draw import check_flowchart, get_flow_spec, patch_flowchart, write_flowchart
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "electrical-flow-tool", "version": "1.0.0"}
@@ -85,6 +86,48 @@ TOOLS = [
             },
         },
     },
+    {
+        "name": "get_flow_spec",
+        "description": "获取画流程图的规范、示例和硬规矩。先听完口述，用户确认开始画之后才能改画布。缺的信息按同类打包问。",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "write_flowchart",
+        "description": "用户确认开始画之后，把整张流程图写入当前画布。会先自动备份，再规整节点、自动排版并体检。confirmed 必须为 true。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "confirmed": {"type": "boolean"},
+                "project": {"type": "object"},
+                "nodes": {"type": "array"},
+                "devices": {"type": "array"},
+            },
+            "required": ["confirmed", "nodes"],
+        },
+    },
+    {
+        "name": "patch_flowchart",
+        "description": "用户确认后增量修改当前流程图：批量增删改节点、调整连线、更新项目信息。写前自动备份，缺坐标的节点会补排版。confirmed 必须为 true。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "confirmed": {"type": "boolean"},
+                "add_nodes": {"type": "array"},
+                "update_nodes": {"type": "array"},
+                "delete_nodes": {"type": "array"},
+                "connections": {"type": "array"},
+                "remove_connections": {"type": "array"},
+                "project": {"type": "object"},
+                "relayout": {"type": "boolean"},
+            },
+            "required": ["confirmed"],
+        },
+    },
+    {
+        "name": "check_flowchart",
+        "description": "随时体检当前流程图，返回结构问题和按类别归纳的待补信息。",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
 ]
 
 
@@ -109,6 +152,14 @@ def call_tool(name: str, arguments: Optional[dict[str, Any]] = None) -> dict[str
         return _text_result(ask_user(str(args.get("question") or "")))
     if name == "submit_stage_output":
         return _text_result(submit_output(args))
+    if name == "get_flow_spec":
+        return _text_result(get_flow_spec())
+    if name == "write_flowchart":
+        return _text_result(write_flowchart(args))
+    if name == "patch_flowchart":
+        return _text_result(patch_flowchart(args))
+    if name == "check_flowchart":
+        return _text_result(check_flowchart())
     raise ValueError(f"未知工具：{name}")
 
 
@@ -126,8 +177,12 @@ def handle_rpc(message: dict[str, Any]) -> Optional[dict[str, Any]]:
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": SERVER_INFO,
                 "instructions": (
-                    "你已接入电气流程工具。先调用 attach 或 get_stage_context，"
-                    "立刻取得当前环节任务：环节、规则、流程图、器件库位置、上一环节交接。"
+                    "你已接入电气流程工具。本插件同时支持「口述/文字画流程图」和「按当前流程图出要料清单」，"
+                    "按用户意图选择入口。"
+                    "画图：先调用 get_flow_spec。先听完口述，用户明确确认「开始画」之前严禁修改画布。"
+                    "确认后调用 write_flowchart 或 patch_flowchart，confirmed 必须为 true。"
+                    "能确定的先画完，缺失信息按同类打包问，不要缺一个字段问一轮。随时可用 check_flowchart。"
+                    "要料：先调用 attach 或 get_stage_context，立刻取得当前环节任务：环节、规则、流程图、器件库位置、上一环节交接。"
                     "按返回的当前环节和规则工作。编码只从器件库查。提问用 ask_user。"
                     "不要让用户手写提示词或敲命令。"
                 ),

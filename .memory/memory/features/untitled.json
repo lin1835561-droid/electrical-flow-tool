@@ -1,0 +1,29 @@
+{
+  "anchors": [
+    "core/flow_draw.py",
+    "core/flow_layout.py",
+    "core/flow_health.py",
+    "core/flow_text.py",
+    "core/flow_api.py",
+    "core/flow_spec.py",
+    "core/agent_mcp.py",
+    "static/js/canvas-sync.js",
+    "static/js/agent-panel.js",
+    "docs/AGENT_ACCESS.md"
+  ],
+  "body_path": "memory/features/untitled.md",
+  "content_hash": "sha256:c043cfab0d50b53d8edd2a252ce7161c9535cc08a7f1a80b5e0ebc76e4321ec7",
+  "created_at": "2026-12-29T07:34:44+00:00",
+  "evidence": [],
+  "id": "feature.untitled",
+  "source": {
+    "kind": "agent",
+    "task": "口述文字自动画流程图"
+  },
+  "stage": "building",
+  "status": "active",
+  "tags": [],
+  "title": "口述画流程图",
+  "type": "feature",
+  "updated_at": "2026-12-29T07:36:27+00:00"
+}

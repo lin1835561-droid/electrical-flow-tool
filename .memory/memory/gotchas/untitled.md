@@ -1,0 +1,1 @@
+画图会写 nodes.json 和 backups。自动化测试要把 config.DATA_DIR 指到临时目录，不能动仓库里的 data/nodes.json、data/project.json、data/devices.json。

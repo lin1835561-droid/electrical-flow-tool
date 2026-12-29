@@ -2125,10 +2125,45 @@ html, body {
 
 .agent-header,
 .agent-start,
-.agent-reply {
+.agent-reply,
+.agent-mode,
+.agent-draw {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.agent-mode { margin-top: 10px; }
+
+.agent-draw {
+  margin-top: 10px;
+  align-items: stretch;
+}
+
+.agent-draw textarea {
+  flex: 1;
+  background: var(--bg-input);
+  color: var(--text-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 6px 8px;
+  font-family: inherit;
+}
+
+.btn-agent-mode {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  color: var(--text-1);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.btn-agent-mode.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--text-0);
 }
 
 .agent-header {

@@ -1,8 +1,69 @@
 let agentPollTimer = null;
+let agentMode = "parts";
+
+function switchAgentMode(mode) {
+  agentMode = mode === "draw" ? "draw" : "parts";
+  const partsBox = document.getElementById("agent-parts-box");
+  const drawBox = document.getElementById("agent-draw-box");
+  const partsBtn = document.getElementById("btn-mode-parts");
+  const drawBtn = document.getElementById("btn-mode-draw");
+  const reply = document.querySelector(".agent-reply");
+  if (partsBox) partsBox.style.display = agentMode === "parts" ? "flex" : "none";
+  if (drawBox) drawBox.style.display = agentMode === "draw" ? "flex" : "none";
+  if (partsBtn) partsBtn.classList.toggle("active", agentMode === "parts");
+  if (drawBtn) drawBtn.classList.toggle("active", agentMode === "draw");
+  if (reply) reply.style.display = agentMode === "parts" ? "flex" : "none";
+  const statusEl = document.getElementById("agent-status");
+  const meta = document.getElementById("agent-meta");
+  const log = document.getElementById("agent-transcript");
+  if (agentMode === "draw") {
+    if (statusEl) statusEl.textContent = "先把设备动作说完或写完。点确认开始画之后，才会改画布。";
+    if (meta) meta.textContent = "";
+    if (log && log.dataset.mode !== "draw") log.innerHTML = "";
+    if (log) log.dataset.mode = "draw";
+    return;
+  }
+  if (log) log.dataset.mode = "parts";
+  refreshAgentSession();
+}
+
+function confirmDrawFlow() {
+  const box = document.getElementById("agent-draw-text");
+  const text = box ? box.value : "";
+  fetch("/api/flow/draw-from-text", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: text, confirmed: true }),
+  })
+    .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+    .then(function (result) {
+      if (!result.ok) {
+        showToast(result.data.error || "画图失败", "error");
+        return;
+      }
+      const brief = result.data.brief || [];
+      const statusEl = document.getElementById("agent-status");
+      const log = document.getElementById("agent-transcript");
+      if (statusEl) statusEl.textContent = brief[0] || "已经画到画布上。";
+      if (log) {
+        log.dataset.mode = "draw";
+        log.innerHTML = brief.map(function (line) {
+          return "<div class=\"agent-log-item\"><div class=\"agent-log-title\">" + escapeHtml(line) + "</div></div>";
+        }).join("");
+      }
+      if (typeof reloadImportedEditor === "function") reloadImportedEditor();
+      if (result.data.revision && result.data.revision.rev && typeof canvasRev !== "undefined") {
+        canvasRev = result.data.revision.rev;
+      }
+      showToast(brief[0] || "已经画到画布上", "ok");
+    })
+    .catch(function () { showToast("画图失败", "error"); });
+}
 
 function openAgentPanel() {
   const panel = document.getElementById("agent-panel");
   if (panel) panel.style.display = "flex";
+  switchAgentMode(agentMode);
   refreshAgentSession();
   loadAgentChoices();
   if (agentPollTimer) clearInterval(agentPollTimer);
@@ -86,6 +147,7 @@ function refreshAgentSession() {
 }
 
 function renderAgentSession(data) {
+  if (agentMode === "draw") return;
   const statusEl = document.getElementById("agent-status");
   const meta = document.getElementById("agent-meta");
   const log = document.getElementById("agent-transcript");
