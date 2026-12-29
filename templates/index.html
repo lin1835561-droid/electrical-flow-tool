@@ -13,6 +13,7 @@
         <span class="header-title">电气流程工具</span>
         <button class="header-btn" id="btn-devices" onclick="openDevicePanel()">器件库</button>
         <button class="header-btn" id="btn-bom" onclick="openBom()">BOM 物料清单</button>
+        <button class="header-btn" id="btn-parts-work" onclick="openAgentPanel()">开始要料</button>
         <!-- 流程体检（phase3-update2-022）：只查图纸自身的逻辑一致性，不依赖器件库 -->
         <button class="header-btn" id="btn-health" onclick="openHealthPanel()">流程体检</button>
         <button class="header-btn" id="btn-new" onclick="newBlankProject()">新建</button>
@@ -349,6 +350,36 @@
     </div>
   </div>
 
+  <div id="agent-panel">
+    <div class="agent-dialog">
+      <div class="agent-header">
+        <span class="agent-title">要料工作</span>
+        <div class="agent-actions">
+          <button type="button" class="btn-agent-close" id="btn-agent-close" onclick="closeAgentPanel()">关闭</button>
+        </div>
+      </div>
+      <div class="agent-start">
+        <label for="agent-lib-dir">器件库路径</label>
+        <input type="text" id="agent-lib-dir" placeholder="留空则用环境变量或本机默认库" />
+        <label for="agent-choice">接入方式</label>
+        <select id="agent-choice">
+          <option value="api">系统窗口（API 接入）</option>
+          <option value="codex">Codex</option>
+          <option value="workbuddy">WorkBuddy</option>
+          <option value="doubao">豆包工作</option>
+        </select>
+        <button type="button" class="btn-agent-start" id="btn-agent-start" onclick="startPartsWork()">启动</button>
+      </div>
+      <div class="agent-status" id="agent-status">尚未启动。Agent 也可以直接接入，接入后会从当前环节继续。</div>
+      <div class="agent-meta" id="agent-meta"></div>
+      <div class="agent-transcript" id="agent-transcript"></div>
+      <div class="agent-reply">
+        <textarea id="agent-reply-text" rows="3" placeholder="Agent 提问后，在这里回复"></textarea>
+        <button type="button" id="btn-agent-reply" onclick="replyAgent()">回复</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 轻量提示浮层（T014 重构）：错误 / 成功提示，几秒后自动消失，不打断录入 -->
   <div id="toast-host" class="toast-host"></div>
 
@@ -359,5 +390,6 @@
   <!-- 图导航（phase3-update2-023）：查通路 / 点亮下游。放在 editor.js 之后，
        依赖它的 nodes / selectedNodeId / findNode / setStatus / showToast。 -->
   <script src="/static/js/graph-view.js"></script>
+  <script src="/static/js/agent-panel.js"></script>
 </body>
 </html>
